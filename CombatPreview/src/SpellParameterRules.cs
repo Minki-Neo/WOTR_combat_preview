@@ -2,6 +2,14 @@ namespace CombatPreview
 {
     internal static class SpellParameterRules
     {
+        internal static (int CasterLevel, int SpellLevel) ClassAbilityLevels(int classLevel)
+            => (classLevel, classLevel / 2);
+
+        internal static int CasterLevel(int baseLevel, int rankBonus) => checked(System.Math.Max(1, baseLevel) + rankBonus);
+
+        internal static int EffectiveLevel(int commandLevel, int slotCost, int heighten)
+            => checked(commandLevel - slotCost + heighten);
+
         internal static bool DescriptorMatches(ulong spell, ulong required) => (spell & required) != 0;
         internal static bool InheritedParametersValid(int dc, int level, int inheritedMeta, int selectedMeta)
             => dc >= 0 && level > 0 && inheritedMeta == selectedMeta;

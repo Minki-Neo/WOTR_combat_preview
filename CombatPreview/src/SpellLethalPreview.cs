@@ -45,11 +45,12 @@ namespace CombatPreview
             if (!confirmedTree && terms.Count != 1) return null;
 
             var sr = checks.FirstOrDefault(check => check.Kind == "sr");
-            var firstSave = checks.FirstOrDefault(check => check.Kind == "save" && check.Type == runs[0].SavingThrowType.ToString());
+            var firstSave = checks.FirstOrDefault(check => check.IsEntrySave);
             var secondSave = checks.FirstOrDefault(check => check.Kind == "save" && check.Type == second.Type.ToString());
             double? penetration = sr?.Status == "NotRequired" || sr?.Status == "NoRegisteredSR" ? 1 : sr?.Probability;
             double? firstFailure = firstSave?.Probability, secondFailure = secondSave?.Probability;
             string secondSource = secondSave?.Source;
+            bool hasProjectedStage = false, legacySequence = false;
             if (metadata.TryGetValue("nestedSaves", out var nested) && nested is List<Dictionary<string, object>> nestedSaves)
             {
                 var matching = nestedSaves.Where(entry => Equals(entry["actionId"], BetaIdentity.Id(second))).Take(2).ToArray();
@@ -65,18 +66,33 @@ namespace CombatPreview
             {
                 var matching = projected.Where(entry => Equals(entry["actionId"], BetaIdentity.Id(second))).Take(2).ToArray();
                 if (matching.Length == 1)
-                { secondFailure = matching[0]["conditionalFailureChance"] as double?; secondSource = "readonly-projected-save-stage"; }
+                {
+                    hasProjectedStage = true;
+                    secondFailure = matching[0]["conditionalFailureChance"] as double?;
+                    bool trackedHistory = secondFailure.HasValue && matching[0].TryGetValue("trackedSaveHistory", out var tracked)
+                        && Equals(tracked, true);
+                    secondSource = trackedHistory ? "readonly-action-tree-save-consumption" : "readonly-projected-save-stage";
+                    if (secondSave != null)
+                    {
+                        secondSave.Probability = secondFailure;
+                        secondSave.Bonus = matching[0]["bonus"] as int?;
+                        secondSave.SaveBaseDc = matching[0]["baseDc"] as int?;
+                        secondSave.Threshold = matching[0]["dc"] as int?;
+                        secondSave.Status = secondFailure.HasValue ? "Estimated" : "Unavailable";
+                        secondSave.Source = secondSource;
+                        secondSave.Reason = trackedHistory ? "ConditionalTrackedSaveConsumption" : "ActionTreeSaveStage";
+                    }
+                }
             }
 
-            bool lifecycleSequence = false;
-            if (confirmedTree && !second.HasCustomDC && !second.FromBuff && !second.UseDCFromContextSavingThrow
+            if (!hasProjectedStage && confirmedTree && !second.HasCustomDC && !second.FromBuff && !second.UseDCFromContextSavingThrow
                 && !((CombatFields.Read(second, "m_ConditionalDCIncrease") as Array)?.Length > 0)
                 && firstSave?.Bonus is int firstBonus && firstSave.Threshold is int firstDc
                 && secondSave?.Bonus is int secondBonus && secondSave.Threshold is int secondDc)
             {
                 var firstRolls = ActiveD20Reader.Read(target, ability.Caster, "save", runs[0].SavingThrowType, ability);
                 var secondRolls = ActiveD20Reader.Read(target, ability.Caster, "save", second.Type, ability);
-                if (firstRolls.ConsumesEffect || secondRolls.ConsumesEffect)
+                if (firstRolls.TracksSaveConsumption || secondRolls.TracksSaveConsumption)
                 {
                     var sequence = D20SaveSequence.Compute(firstRolls, firstBonus, firstDc,
                         Equals(metadata["persistentSave"], true), secondRolls, secondBonus, secondDc);
@@ -89,7 +105,7 @@ namespace CombatPreview
                     if (sequence != null)
                     {
                         firstFailure = sequence.FirstFailure; secondFailure = sequence.SecondFailureIfReached;
-                        secondSource = "readonly-consumed-d20-sequence"; lifecycleSequence = true;
+                        secondSource = "readonly-consumed-d20-sequence"; legacySequence = true;
                         firstSave.Probability = firstFailure; secondSave.Probability = secondFailure;
                         firstSave.Status = "Estimated"; secondSave.Status = secondFailure.HasValue ? "Estimated" : "Unavailable";
                         firstSave.Source = secondSource; secondSave.Source = secondSource;
@@ -142,7 +158,7 @@ namespace CombatPreview
                 // The common action-tree model includes supported target defenses,
                 // temporary HP and unknown projected states. Do not replace its
                 // unavailable result with an unmitigated special-case estimate.
-                expectedLoss = lifecycleSequence && hp.HasValue && firstFailure.HasValue && secondFailure.HasValue && penetration.HasValue
+                expectedLoss = legacySequence && hp.HasValue && firstFailure.HasValue && secondFailure.HasValue && penetration.HasValue
                     && damageLoss.HasValue && killLoss.HasValue
                     ? penetration.Value * firstFailure.Value * (secondFailure.Value * killLoss.Value + (1 - secondFailure.Value) * damageLoss.Value)
                     : branchData["expectedHpLoss"] as double?;
@@ -163,7 +179,9 @@ namespace CombatPreview
                 { "hpProjectionSource", hpSource },
                 { "basis", "conditional on spell applying; effect immunities and special damage modifiers separate" }
             };
-            var stage = (ability.Blueprint.SpellResistance ? "SR 관통 " + Percent(penetration) + " → " : "")
+            bool spellImmune = sr?.Status == "Immune";
+            bool checksResistance = sr != null && sr.Status != "Bypassed" && sr.Status != "NotRequired" && sr.Status != "NoRegisteredSR";
+            var stage = spellImmune ? "주문 면역 · 대상에 적용되지 않음" : (checksResistance ? "SR 관통 " + Percent(penetration) + " → " : "")
                 + SaveLabel(runs[0].SavingThrowType.ToString()) + " 실패 " + Percent(firstFailure) + " → "
                 + SaveLabel(second.Type.ToString()) + " 실패 " + Percent(secondFailure) + " (조건부)";
             details.Insert(0, "후속 내성까지 도달 " + Percent(reachesSecond)
@@ -171,7 +189,7 @@ namespace CombatPreview
             string firstLabel = SaveLabel(runs[0].SavingThrowType.ToString());
             string secondLabel = SaveLabel(second.Type.ToString());
             var outcomes = new List<SpellOutcome>();
-            if (ability.Blueprint.SpellResistance) outcomes.Add(new SpellOutcome("SR 차단", 1 - penetration, "피해 없음", hpLossIfReached: 0));
+            if (checksResistance) outcomes.Add(new SpellOutcome(spellImmune ? "주문 면역" : "SR 차단", 1 - penetration, "피해 없음", hpLossIfReached: 0));
             outcomes.Add(new SpellOutcome(firstLabel + " 성공", SpellDamageMath.Through(penetration, 1 - firstFailure), "피해 없음", hpLossIfReached: 0));
             outcomes.Add(new SpellOutcome(firstLabel + " 실패 → " + secondLabel + " 실패",
                 instantDeath, "즉사" + (hp.HasValue ? " (" + hp.Value + " HP)" : ""), hpLossIfReached: killLoss));

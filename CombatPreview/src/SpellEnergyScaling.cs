@@ -5,6 +5,9 @@ namespace CombatPreview
 {
     internal static class SpellEnergyScaling
     {
+        // AddEnergyVulnerability sets the same value for every matching source.
+        internal static double Vulnerability(bool matches) => matches ? 1.5 : 1;
+
         // EnergyDamageBonus truncates each single-precision contribution before
         // adding it to BonusPercent; it does not multiply the source multipliers.
         internal static int? Percent(float multiplier)

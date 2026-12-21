@@ -10,7 +10,7 @@ namespace CombatPreview
         internal string Path, Effect;
         internal double? Chance, ExpectedHpLoss;
         internal bool Lethal;
-        internal string ChanceText => Chance.HasValue ? "~" + Chance.Value.ToString("0.#%", CultureInfo.InvariantCulture) : "—";
+        internal string ChanceText => SpellOutcomePresentation.Chance(Chance);
         internal string EffectText => Effect + (ExpectedHpLoss.HasValue && ExpectedHpLoss.Value > 0
             ? "\n기대 HP 감소 ~" + ExpectedHpLoss.Value.ToString("0.##", CultureInfo.InvariantCulture) : "");
     }
@@ -21,6 +21,7 @@ namespace CombatPreview
         internal string OutcomeHeading = "최종 분기";
         internal string Note;
         internal string ChecksCaption;
+        internal bool PerDelivery;
     }
     // Presentation only: consumes existing structured outcomes and probabilities.
     // It does not parse prose, roll dice, query HCO or manufacture missing checks.
@@ -37,6 +38,13 @@ namespace CombatPreview
         static string Texts(object value) => value is string text ? text : value is IEnumerable<string> values ? string.Join(" · ", values) : "";
         static double? Through(double? a, double? b) => a == 0 || b == 0 ? 0 : a * b;
         static string Save(string type) => type == "Fortitude" ? "인내" : type == "Reflex" ? "반사" : type == "Will" ? "의지" : type;
+        static string SaveStage(IList<SpellCheckRecord> checks, string type, double? failure)
+        {
+            var thresholds = checks.Where(check => check.Kind == "save" && check.Type == type && check.Threshold.HasValue)
+                .Select(check => check.Threshold.Value).Distinct().Take(2).ToArray();
+            string dc = thresholds.Length == 1 ? " DC " + thresholds[0].ToString(CultureInfo.InvariantCulture) : "";
+            return Save(type) + dc + " 실패 " + Chance(failure);
+        }
         static SpellOutcomeRow Row(Dictionary<string, object> data, bool general)
         {
             string damage = Texts(Get(data, general ? "damageFormula" : "damage"));
@@ -52,16 +60,70 @@ namespace CombatPreview
         }
         internal static SpellOutcomeTable Build(Dictionary<string, object> metadata, IList<SpellCheckRecord> checks)
         {
+            double known = SpellCastProbability.ReadKnown(metadata, out bool complete);
+            return Build(metadata, checks, known, complete);
+        }
+
+        internal static SpellOutcomeTable Build(Dictionary<string, object> metadata, IList<SpellCheckRecord> checks,
+            double known, bool complete)
+        {
+            var table = BuildAfterCasting(metadata, checks);
+            if (!complete || known > 0 && known < 1 && table.PerDelivery)
+            {
+                string cast = complete ? "시전 판정 통과 " + Chance(known) + " · 아래는 통과 시 타격당 확률"
+                    : "미확인 시전 판정 통과 조건부 · 확인된 시전 판정 " + Chance(known);
+                table.Note = string.IsNullOrEmpty(table.Note) ? cast : cast + "\n" + table.Note;
+            }
+            if (known == 1 || known > 0 && table.PerDelivery) return table;
+            if (known == 0)
+            {
+                table.Rows.Clear();
+                table.ProbabilityHeading = "시전당 확률";
+                table.OutcomeHeading = "최종 분기";
+                table.ChecksCaption = null;
+                table.Note = null;
+            }
+            else foreach (var outcome in table.Rows)
+            {
+                outcome.Chance = SpellCastProbability.Weight(outcome.Chance, known);
+                outcome.ExpectedHpLoss = SpellCastProbability.Weight(outcome.ExpectedHpLoss, known);
+            }
+            table.Rows.Insert(0, new SpellOutcomeRow {
+                Path = "시전 실패", Chance = 1 - known, Effect = "피해·효과 없음", ExpectedHpLoss = 0
+            });
+            return table;
+        }
+
+        static SpellOutcomeTable BuildAfterCasting(Dictionary<string, object> metadata, IList<SpellCheckRecord> checks)
+        {
             var table = new SpellOutcomeTable();
+            var branch = Get(metadata, "branchPreview") as Dictionary<string, object>;
+            bool hasWeaponAfterBlock = Equals(Get(branch, "weaponOnlyAfterSpellBlock"), true);
+            var spellBlock = SpellEffectBlocks.Read(metadata, checks.FirstOrDefault(check => check.Kind == "sr"));
+            if (!hasWeaponAfterBlock && spellBlock != SpellEffectBlock.None)
+            {
+                if (spellBlock == SpellEffectBlock.Resistance)
+                    AddBlocked(table, checks);
+                else
+                {
+                    string label = SpellEffectBlocks.Label(spellBlock);
+                    if (spellBlock == SpellEffectBlock.Immunity) table.ChecksCaption = label + " · 내성 판정 생략";
+                    table.Rows.Add(new SpellOutcomeRow { Path = label, Chance = 1, Effect = spellBlock == SpellEffectBlock.Reflected ? "시전자에게 되돌아감" : "피해·효과 없음", ExpectedHpLoss = 0 });
+                }
+                return table;
+            }
             if (Get(metadata, "stagedOutcome") is Dictionary<string, object> stages)
-                table.ChecksCaption = Save(Get(stages, "firstSaveType") as string) + " 실패 " + Chance(Probability(Get(stages, "firstSaveFailure")))
-                    + " → " + Save(Get(stages, "secondSaveType") as string) + " 실패 " + Chance(Probability(Get(stages, "secondSaveFailureIfReached"))) + " (도달 시)";
+                table.ChecksCaption = SaveStage(checks, Get(stages, "firstSaveType") as string, Probability(Get(stages, "firstSaveFailure")))
+                    + " → " + SaveStage(checks, Get(stages, "secondSaveType") as string, Probability(Get(stages, "secondSaveFailureIfReached"))) + " (도달 시)";
             var staged = Entries(Get(metadata, "spellOutcomes")).ToArray();
             if (staged.Length > 0)
                 table.Rows.AddRange(staged.Select(data => Row(data, false)));
-            else if (Get(metadata, "branchPreview") is Dictionary<string, object> branch)
+            else if (branch != null)
             {
-                AddBlocked(table, checks);
+                if (Equals(Get(branch, "weaponDeliveryCountUnconfirmed"), true))
+                    table.Note = "발사 횟수 미확인";
+                else
+                    AddBlocked(table, checks, hasWeaponAfterBlock);
                 table.Rows.AddRange(Entries(Get(branch, "outcomes")).Select(data => Row(data, true)));
             }
             else if (Get(metadata, "spellDamage") is Dictionary<string, object> damage)
@@ -84,12 +146,14 @@ namespace CombatPreview
                 table.Rows.Add(new SpellOutcomeRow { Path = identified.Length == 0 ? "효과 적용" : "효과 적중", Chance = Through(hit, sr), Effect = formula });
                 if (Get(damage, "deliveryCount") is int count && count > 1)
                 {
-                    table.ProbabilityHeading = "타격당 확률";
+                    table.PerDelivery = true;
+                    bool tracksDeliveryAverage = Probability(Get(metadata, "projectileMeanHit")).HasValue;
+                    table.ProbabilityHeading = tracksDeliveryAverage ? "타격당 평균 확률" : "타격당 확률";
                     table.OutcomeHeading = "타격 분기";
                     table.Note = count + "회 전달 · 위 체력바는 전체 시전 기댓값";
                     if (identified.Length == 1 && identified[0].MirrorImages > 0)
                     {
-                        table.ProbabilityHeading = "첫 타격 확률";
+                        if (!tracksDeliveryAverage) table.ProbabilityHeading = "첫 타격 확률";
                         table.Note += "\n후속 확률은 거울상 소모에 따라 변함";
                     }
                 }
@@ -106,20 +170,21 @@ namespace CombatPreview
                 table.Note = (table.Note == null ? "" : table.Note + "\n") + "— 확률 미확인 · 0%가 아님";
             return table;
         }
-        static string Chance(double? value) => value.HasValue ? "~" + value.Value.ToString("0.#%", CultureInfo.InvariantCulture) : "—";
+        internal static string Chance(double? value) => value.HasValue ? "~" + value.Value.ToString("0.##%", CultureInfo.InvariantCulture) : "—";
         static double? Penetration(IList<SpellCheckRecord> checks)
         {
             var sr = checks.FirstOrDefault(check => check.Kind == "sr");
             return sr?.Status == "NotRequired" || sr?.Status == "NoRegisteredSR" ? 1 : sr?.Probability;
         }
-        static void AddBlocked(SpellOutcomeTable table, IList<SpellCheckRecord> checks)
+        static void AddBlocked(SpellOutcomeTable table, IList<SpellCheckRecord> checks, bool spellBlockRendered = false)
         {
             var attack = checks.FirstOrDefault(check => check.Kind == "attack" && check.Status != "NotIdentified");
             double? hit = attack == null ? 1 : attack.Probability;
             if (attack != null) table.Rows.Add(new SpellOutcomeRow { Path = "빗나감", Chance = 1 - hit, Effect = "피해·효과 없음", ExpectedHpLoss = 0 });
             var sr = checks.FirstOrDefault(check => check.Kind == "sr");
-            if (sr != null && sr.Status != "NotRequired" && sr.Status != "NoRegisteredSR")
-                table.Rows.Add(new SpellOutcomeRow { Path = sr.Status == "Immune" ? "주문 면역" : "SR 차단",
+            if (!spellBlockRendered && sr != null && sr.Status != "NotRequired" && sr.Status != "NoRegisteredSR" && sr.Status != "Bypassed")
+                table.Rows.Add(new SpellOutcomeRow { Path = sr.Status == "TargetExcluded" ? "폭발 적용 대상 제외"
+                    : sr.Status == "Immune" ? "주문 면역" : "SR 차단",
                     Chance = Through(hit, 1 - sr.Probability), Effect = "피해·효과 없음", ExpectedHpLoss = 0 });
         }
     }

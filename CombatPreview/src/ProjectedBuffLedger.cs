@@ -10,7 +10,7 @@ namespace CombatPreview
         internal string Token, Blueprint, Caster;
         internal int Rank = 1, OriginalRank = 1;
         internal ulong? Descriptor;
-        internal bool Removed, Live;
+        internal bool Removed, Live, MayBeDepleted;
         internal bool Active = true;
         internal ProjectedBuffEntry Copy() => (ProjectedBuffEntry)MemberwiseClone();
     }
@@ -19,10 +19,22 @@ namespace CombatPreview
         readonly List<ProjectedBuffEntry> entries = new List<ProjectedBuffEntry>();
         readonly HashSet<string> removedTokens = new HashSet<string>();
         int next;
+        int nextDefenseOrder = SupportedCombatRules.LiveDefenseOrderLimit;
+        internal int RegisterDefense() => nextDefenseOrder++;
         internal IEnumerable<ProjectedBuffEntry> Active => entries.Where(entry => !entry.Removed);
         internal IEnumerable<ProjectedBuffEntry> Changes => entries.Where(entry => entry.Removed || !entry.Live || entry.Rank != entry.OriginalRank);
         internal bool HasRemovals => removedTokens.Count > 0;
         internal bool HasRankChanges => Active.Any(entry => entry.Rank != entry.OriginalRank);
+        internal int? TotalRankAfter(string blueprint, int liveRank)
+        {
+            long total = liveRank;
+            foreach (var entry in Changes)
+            {
+                if (entry.Blueprint != blueprint) continue;
+                total += (entry.Removed ? 0L : entry.Rank) - (entry.Live ? entry.OriginalRank : 0L);
+            }
+            return total >= 0 && total <= int.MaxValue ? (int?)total : null;
+        }
         internal ProjectedBuffEntry Find(string token) => entries.FirstOrDefault(entry => entry.Token == token);
         internal bool Removed(string token) => token != null && removedTokens.Contains(token);
         internal void Seed(string token, string blueprint, string caster, int rank, ulong? descriptor = null, bool active = true)
@@ -60,7 +72,7 @@ namespace CombatPreview
         }
         internal ProjectedBuffLedger Copy()
         {
-            var copy = new ProjectedBuffLedger { next = next };
+            var copy = new ProjectedBuffLedger { next = next, nextDefenseOrder = nextDefenseOrder };
             copy.entries.AddRange(entries.Select(entry => entry.Copy()));
             foreach (var token in removedTokens) copy.removedTokens.Add(token);
             return copy;

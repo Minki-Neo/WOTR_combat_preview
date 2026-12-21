@@ -18,6 +18,7 @@ namespace CombatPreview
     internal sealed class ModifierEntry
     {
         internal EntityFact Fact;
+        internal BlueprintBuff PendingBuff;
         internal object Component;
         internal bool Pending;
         internal string Label;
@@ -38,7 +39,7 @@ namespace CombatPreview
                 if (buff.ComponentsArray == null) { notes.Add("미확인: 예약 버프 구성 미로드"); return; }
                 foreach (var component in buff.ComponentsArray)
                 {
-                    list.Add(new ModifierEntry { Fact = source, Component = component, Pending = true, Label = buff.Name + " (공격 시 적용 예정)" });
+                    list.Add(new ModifierEntry { Fact = source, PendingBuff = buff, Component = component, Pending = true, Label = buff.Name + " (공격 시 적용 예정)" });
                     var trigger = component as AddInitiatorAttackWithWeaponTrigger;
                     if (trigger != null) Follow(trigger, source, depth, weapon, full, visit, notes);
                 }

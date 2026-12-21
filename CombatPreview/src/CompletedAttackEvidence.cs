@@ -105,6 +105,24 @@ namespace CombatPreview
             try { return Rule(rule); }
             catch (Exception error) { return new Dictionary<string, object> { { "captureFailure", error.GetType().Name } }; }
         }
+        internal static Dictionary<string, object> ArmorState(UnitEntityData target, UnitEntityData attacker)
+        {
+            var ac = target?.Stats.AC;
+            if (ac == null) return null;
+            var modifiers = Read(ac, "ModifierList") as IDictionary;
+            var entries = modifiers?.Values.Cast<object>().OfType<IEnumerable>().SelectMany(group => group.Cast<object>());
+            return new Dictionary<string, object> {
+                { "base", Read(ac, "m_BaseValue") }, { "normal", Auto(ac, "ModifiedValue") },
+                { "touch", Auto(ac, "Touch") }, { "flatFooted", Auto(ac, "FlatFooted") },
+                { "flatFootedTouch", Auto(ac, "FlatFootedTouch") },
+                { "prone", target.State.Prone.Active }, { "gettingUp", target.View != null && target.View.IsGetUp },
+                { "helpless", target.State.IsHelpless }, { "modifiers", StatModifiers(entries) },
+                { "canActInCombat", target.CombatState.CanActInCombat },
+                { "remembersAttacker", attacker == null ? (bool?)null : target.Memory.Contains(attacker) },
+                { "stunned", target.State.HasCondition(Kingmaker.UnitLogic.UnitCondition.Stunned) },
+                { "loseDexterityToAC", target.State.HasCondition(Kingmaker.UnitLogic.UnitCondition.LoseDexterityToAC) }
+            };
+        }
         internal static Dictionary<string, object> Capture(RuleAttackRoll evt)
         {
             try
@@ -119,12 +137,21 @@ namespace CombatPreview
                         { "attackOutcomeFields", Fields(evt) },
                         { "d20", D20Observation.Capture(evt.D20) },
                         { "criticalConfirmationD20", D20Observation.Capture(Auto(evt, "CriticalConfirmationD20") as RuleRollDice) },
+                        { "criticalConfirmationAC", evt.IsCriticalRoll ? (int?)evt.TargetCriticalAC : null },
+                        { "criticalConfirmationBonus", evt.CriticalConfirmationBonus },
+                        { "automaticCriticalConfirmation", evt.AutoCriticalConfirmation },
+                        { "fortificationChance", evt.FortificationChance },
+                        { "fortificationRoll", D20Observation.Capture(Auto(evt, "FortificationRoll") as RuleRollDice) },
+                        { "fortificationNegatedCritical", evt.FortificationNegatesCriticalHit },
                         { "attackType", evt.AttackType.ToString() }, { "autoHit", evt.AutoHit }, { "autoMiss", evt.AutoMiss },
                         { "attackPenalty", evt.AttackBonusPenalty }, { "attackRule", Rule(ab) },
                         { "baseAttackRule", Rule(Read(ab, "m_InnerRule")) }, { "armorClassRule", Rule(ac) },
                         { "targetACBaseValueNow", Read(evt.Target?.Stats.AC, "m_BaseValue") },
                         { "targetACCachedNow", Auto(evt.Target?.Stats.AC, "ModifiedValue") },
-                        { "weaponStatsRule", Rule(stats) }, { "weaponDamageModifiers", RuleBonuses(stats?.DamageModifiers) },
+                        { "targetArmorAtCompletion", ArmorState(evt.Target, evt.Initiator) },
+                        { "weaponStatsRule", Rule(stats) }, { "weaponEnhancement", stats == null ? (int?)null : (int)stats.Enhancement },
+                        { "weaponEnhancementModifiers", RuleBonuses(Read(stats?.Enhancement, "m_Bonus")) },
+                        { "weaponExtraEnhancementModifiers", RuleBonuses(Read(stats?.Enhancement, "m_ExtraBonus")) }, { "weaponDamageModifiers", RuleBonuses(stats?.DamageModifiers) },
                         { "weaponDiceFields", Fields(stats == null ? null : Auto(stats, "WeaponDamageDice")) },
                         { "weaponDiceModifiers", DiceModifiers(stats == null ? null : Auto(stats, "WeaponDamageDice")) },
                         { "weaponDamageDescriptions", Descriptions(stats?.DamageDescription) },

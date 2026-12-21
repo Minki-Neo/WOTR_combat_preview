@@ -35,40 +35,6 @@ namespace CombatPreview
             }
             return scaleRows = snapshot.ToArray();
         }
-        internal static int RangedAttribute(UnitEntityData actor, ItemEntityWeapon weapon, List<string> notes)
-        {
-            int? chosen = null; float multiplier = 1;
-            foreach (var fact in ActiveCombatReader.Enchantments(weapon))
-            foreach (var runtime in fact.Components)
-            {
-                var component = CombatFields.Component(runtime);
-                StatType attribute; float factor;
-                bool forced = component?.GetType() == typeof(WeaponDamageMultiplierStatReplacement);
-                if (forced)
-                { var replacement = (WeaponDamageMultiplierStatReplacement)component; attribute = replacement.Stat; factor = replacement.Multiplier; }
-                else if (component?.GetType() == typeof(WeaponDamageStatReplacement))
-                {
-                    var replacement = (WeaponDamageStatReplacement)component;
-                    if (replacement.RequiresFinesse && !actor.State.Features.WeaponFinesse) continue;
-                    attribute = replacement.Stat; factor = multiplier;
-                }
-                else continue;
-                var stat = actor.Stats.GetStat(attribute) as ModifiableValueAttributeStat;
-                if (!(CombatFields.CachedStat(stat) is int score)) continue;
-                int bonus = (int)Math.Floor((score - 10) / 2.0);
-                if (!forced && chosen.HasValue && chosen >= bonus) continue;
-                if (forced && chosen.HasValue && (chosen != bonus || multiplier != factor))
-                    throw new NotSupportedException("원거리 피해 능력치 치환 중첩 순서 미확인");
-                chosen = bonus; multiplier = factor;
-                notes.Add(CombatFields.Label(fact) + ": 피해 능력치 " + attribute + " " + bonus.ToString("+0;-0;0") + " ×" + multiplier);
-            }
-            if (chosen.HasValue) return WeaponFallbackMath.AttributeDamage(chosen.Value, multiplier);
-            // Unmodified bows apply a negative Strength modifier, but do not
-            // gain a positive one. Composite/stat enchantments were handled above.
-            if (weapon.Blueprint.Category.ToString() == "Longbow" || weapon.Blueprint.Category.ToString() == "Shortbow")
-                return Math.Min(0, BetaReader.AbilityModifier(actor, "Strength"));
-            return 0;
-        }
         internal static DiceFormula Dice(UnitEntityData actor, ItemEntityWeapon weapon, List<string> notes)
         {
             var basis = weapon.Blueprint.BaseDamage;

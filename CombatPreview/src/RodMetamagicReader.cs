@@ -34,13 +34,25 @@ namespace CombatPreview
                     continue;
                 }
                 var swift = SwiftState(caster);
-                if ((mask & 4) != 0 && !(swift is float)) { reason = "RodSwiftCooldownUnavailable"; return false; }
+                if ((mask & 4) != 0 && !(swift is float))
+                {
+                    reason ??= "RodSwiftCooldownUnavailable";
+                    sources.Add(new Dictionary<string, object> { { "sourceId", BetaIdentity.Id(fact) },
+                        { "source", CombatFields.Label(fact) }, { "mask", mask }, { "applicable", null }, { "reason", "RodSwiftCooldownUnavailable" } });
+                    continue;
+                }
                 var white = CombatFields.Read(rod, "m_AbilitiesWhiteList") as IEnumerable;
                 var parent = CombatFields.ReferenceGuid(CombatFields.Read(ability.Blueprint, "m_Parent"));
                 bool whitelisted = white != null && white.Cast<object>().Any(reference => CombatFields.Reference(reference, ability.Blueprint)
                     || parent.HasValue && CombatFields.ReferenceGuid(reference) == parent);
                 if (!alreadyPresent && book != null && ability.Blueprint.Type == Kingmaker.UnitLogic.Abilities.Blueprints.AbilityType.Spell
-                    && !level.HasValue && !whitelisted) { reason = "RodSpellLevelUnavailable"; return false; }
+                    && !level.HasValue && !whitelisted)
+                {
+                    reason ??= "RodSpellLevelUnavailable";
+                    sources.Add(new Dictionary<string, object> { { "sourceId", BetaIdentity.Id(fact) },
+                        { "source", CombatFields.Label(fact) }, { "mask", mask }, { "applicable", null }, { "reason", "RodSpellLevelUnavailable" } });
+                    continue;
+                }
                 bool applicable = RodMetamagicRules.Applies(mask, (int)ability.Blueprint.AvailableMetamagic,
                     swift is float used && used > 0, sticky, book != null && (int)ability.Blueprint.Type == 0, level, rod.MaxSpellLevel, whitelisted);
                 if (applicable) { resolved |= rod.Metamagic; ignoreSr |= rod.ForceIgnoreSpellResist; }
@@ -49,7 +61,7 @@ namespace CombatPreview
                     { "maximumSpellLevel", rod.MaxSpellLevel }, { "spellLevel", level }, { "whitelisted", whitelisted },
                     { "swiftCooldown", swift }, { "ignoreSpellResistance", applicable && rod.ForceIgnoreSpellResist } });
             }
-            evidence = sources.ToArray(); return true;
+            evidence = sources.ToArray(); return reason == null;
         }
     }
 }

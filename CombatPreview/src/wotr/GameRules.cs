@@ -25,9 +25,9 @@ namespace CombatPreview
 
         internal static bool IsTriggered(RuleCalculateWeaponStats stats) => stats.IsTriggered;
 
-        // The weapon's multiplier and the additional one (as BaseDamage gets them in RuleAttackWithWeapon.CreateDamage).
-        internal static int CriticalMultiplier(RuleCalculateWeaponStats stats) =>
-            stats.CriticalMultiplier + (stats.AdditionalCriticalMultiplier?.TotalValue ?? 0);
+        // Installed RuleCalculateWeaponStats.get_CriticalMultiplier already adds
+        // AdditionalCriticalMultiplier through its implicit integer conversion.
+        internal static int CriticalMultiplier(RuleCalculateWeaponStats stats) => stats.CriticalMultiplier;
 
         internal static DiceFormula Dice(DamageDescription damage) => damage.ModifiedDiceFormula;
 
@@ -49,11 +49,11 @@ namespace CombatPreview
         // The die of a combat maneuver (0 when it was not rolled).
         internal static int Die(RuleCombatManeuver maneuver) => maneuver.InitiatorRoll?.Result ?? 0;
 
-        static readonly FieldInfo SpellPenetrationBonus = AccessTools.Field(typeof(RuleSpellResistanceCheck), "m_AdditionalSpellPenetration");
+        static readonly FieldInfo AdditionalSpellPenetrationField = AccessTools.Field(typeof(RuleSpellResistanceCheck), "m_AdditionalSpellPenetration");
         static readonly MethodInfo SpellResistanceSetter = AccessTools.PropertySetter(typeof(RuleSpellResistanceCheck), nameof(RuleSpellResistanceCheck.SpellResistance));
 
         // The spell penetration the handlers added (AddSpellPenetration).
-        internal static int SpellPenetration(RuleSpellResistanceCheck check) => (SpellPenetrationBonus.GetValue(check) as ModifiableBonus)?.TotalValue ?? 0;
+        internal static int SpellPenetration(RuleSpellResistanceCheck check) => (AdditionalSpellPenetrationField.GetValue(check) as ModifiableBonus)?.TotalValue ?? 0;
 
         internal static void SetSpellResistance(RuleSpellResistanceCheck check, int value) => SpellResistanceSetter.Invoke(check, new object[] { value });
 
@@ -62,10 +62,17 @@ namespace CombatPreview
         internal static bool AlwaysChance(UnitEntityData unit) => unit.State.Features.AlwaysChance;
 
         internal static bool CanCrit(RuleAttackRoll roll, UnitEntityData target)
+            => (!roll.ImmuneToCriticalHit || roll.IgnoreCritImmunity) && CriticalThreatsAllowed(target);
+
+        internal static bool CriticalThreatsAllowed(UnitEntityData target)
+            => CriticalDamageFor(target) != CriticalDamageMode.Off;
+
+        internal static CriticalDamageMode CriticalDamageFor(UnitEntityData target)
         {
-            var crits = (CriticalHitPower)SettingsRoot.Difficulty.EnemyCriticalHits;
-            return (!roll.ImmuneToCriticalHit || roll.IgnoreCritImmunity)
-                && (!target.IsPlayerFaction || crits == CriticalHitPower.Weak || crits == CriticalHitPower.Normal);
+            if (!target.IsPlayerFaction) return CriticalDamageMode.Normal;
+            var critical = (CriticalHitPower)SettingsRoot.Difficulty.EnemyCriticalHits;
+            return critical == CriticalHitPower.Off ? CriticalDamageMode.Off
+                : critical == CriticalHitPower.Weak ? CriticalDamageMode.Weak : CriticalDamageMode.Normal;
         }
     }
 }

@@ -2,7 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Text;
 
 namespace CombatPreview
 {
@@ -30,21 +30,52 @@ namespace CombatPreview
         // Only known DTO values; never reflect on or serialize a live game object.
         public static string Json(object value)
         {
-            if (value == null) return "null";
             if (value is FrozenDiagnosticJson frozen) return frozen.Value;
-            if (value is string) return DiagnosticRecorder.Quote((string)value);
-            if (value is bool) return (bool)value ? "true" : "false";
-            if (value is Enum) return DiagnosticRecorder.Quote(value.ToString());
-            if (value is IDictionary<string, object>) return "{" + string.Join(",", ((IDictionary<string, object>)value)
-                .Select(p => DiagnosticRecorder.Quote(p.Key) + ":" + Json(p.Value)).ToArray()) + "}";
-            if (value is IEnumerable) return "[" + string.Join(",", ((IEnumerable)value).Cast<object>().Select(Json).ToArray()) + "]";
-            if (value is int || value is long) return Convert.ToString(value, CultureInfo.InvariantCulture);
-            if (value is float || value is double)
+            var buffer = new StringBuilder(256);
+            Append(buffer, value);
+            return buffer.ToString();
+        }
+
+        static void Append(StringBuilder buffer, object value)
+        {
+            if (value == null) buffer.Append("null");
+            else if (value is FrozenDiagnosticJson frozen) buffer.Append(frozen.Value);
+            else if (value is string text) DiagnosticRecorder.AppendQuoted(buffer, text);
+            else if (value is bool flag) buffer.Append(flag ? "true" : "false");
+            else if (value is Enum) DiagnosticRecorder.AppendQuoted(buffer, value.ToString());
+            else if (value is IDictionary<string, object> dictionary)
+            {
+                buffer.Append('{');
+                bool first = true;
+                foreach (var pair in dictionary)
+                {
+                    if (!first) buffer.Append(',');
+                    first = false;
+                    DiagnosticRecorder.AppendQuoted(buffer, pair.Key);
+                    buffer.Append(':');
+                    Append(buffer, pair.Value);
+                }
+                buffer.Append('}');
+            }
+            else if (value is IEnumerable sequence)
+            {
+                buffer.Append('[');
+                bool first = true;
+                foreach (var item in sequence)
+                {
+                    if (!first) buffer.Append(',');
+                    first = false;
+                    Append(buffer, item);
+                }
+                buffer.Append(']');
+            }
+            else if (value is int || value is long) buffer.Append(Convert.ToString(value, CultureInfo.InvariantCulture));
+            else if (value is float || value is double)
             {
                 double number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                return double.IsNaN(number) || double.IsInfinity(number) ? "null" : number.ToString("R", CultureInfo.InvariantCulture);
+                buffer.Append(double.IsNaN(number) || double.IsInfinity(number) ? "null" : number.ToString("R", CultureInfo.InvariantCulture));
             }
-            throw new ArgumentException("Unsupported trace value type");
+            else throw new ArgumentException("Unsupported trace value type");
         }
     }
 }

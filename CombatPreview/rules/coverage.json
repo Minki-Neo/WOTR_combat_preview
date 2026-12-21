@@ -1,0 +1,2185 @@
+{
+  "schema": 1,
+  "rules": [
+    {
+      "typeId": "880972ba5502be24893f9a7d3eaf308e",
+      "type": "Kingmaker.Designers.Mechanics.Facts.IncreaseSpellDescriptorCasterLevel",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.IncreaseSpellDescriptorCasterLevel::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams)",
+      "component": "IncreaseSpellDescriptorCasterLevel",
+      "stage": "spell-parameters",
+      "deliveries": [
+        "spell",
+        "ray",
+        "area"
+      ],
+      "scope": "ordinary spellbook and supported blueprint parameters, descriptor membership, spellbook restriction and descriptor stacking; unknown elemental conversion or other modifiers retain partial estimates",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellParameterReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellParameterRules.cs",
+        "src/SpellDisplayEstimate.cs"
+      ]
+    },
+    {
+      "typeId": "c63d74de53e74af0bab3a902ca41e0aa",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddOutgoingDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddOutgoingDamageBonus::OnEventDidTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AddOutgoingDamageBonus",
+      "stage": "weapon-outgoing-damage-bonus",
+      "deliveries": [
+        "weapon",
+        "spell",
+        "ray",
+        "area"
+      ],
+      "scope": "one eligible active source, target descriptor/fact conditions, ordinary weapon packets or isolated same-type direct spell packet without reductions, vulnerability, or consumable defenses; retained shared roll and bounded health projection",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/BetaModel.cs",
+        "src/WeaponHealthProjection.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs",
+        "src/SpellSequenceMath.cs",
+        "src/ProtectedSpellSequenceMath.cs"
+      ]
+    },
+    {
+      "typeId": "c93c53641ec44d3d847f2b2d499c62c5",
+      "type": "Kingmaker.UnitLogic.FactLogic.ChangeOutgoingDamageType",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.ChangeOutgoingDamageType::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage)",
+      "component": "ChangeOutgoingDamageType",
+      "stage": "weapon-damage-conversion",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active actor conversion to one nonphysical damage type on ordinary hostile weapon packets and their recognized additions, before typed target defense",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageConversion.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/BetaModel.cs",
+        "src/DefenseContracts.cs"
+      ]
+    },
+    {
+      "typeId": "eb2b79eff9f84158b2556e9b67996bc1",
+      "type": "Kingmaker.UnitLogic.Mechanics.Components.AdditionalDiceOnAttack",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.Mechanics.Components.AdditionalDiceOnAttack::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage)",
+      "component": "AdditionalDiceOnAttack",
+      "stage": "weapon-damage",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "subscribed actor and selected-weapon enchantment sources, caster and target facts, alignment distances, and bounded AND/OR condition groups, known weapon filters, nonphysical critical, normal, known opening attack and bounded first-hit riders, and a verified first-hit mark graph",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/BetaModel.cs",
+        "src/DefenseContracts.cs",
+        "src/WeaponDamageConditions.cs"
+      ]
+    },
+    {
+      "typeId": "979ce164064f5434c9d4306e5cf3566a",
+      "type": "Kingmaker.Designers.Mechanics.Facts.IncreaseCastersSavingThrowTypeDC",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSavingThrow",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.IncreaseCastersSavingThrowTypeDC::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSavingThrow)",
+      "component": "IncreaseCastersSavingThrowTypeDC",
+      "stage": "save-event-dc",
+      "role": "global",
+      "deliveries": [
+        "spell",
+        "ray",
+        "area"
+      ],
+      "scope": "active sources owned by the saving throw reason caster, with matching saving throw type; only previewed saving throw events",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellSaveDcReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellBranchPreview.cs",
+        "src/SpellCasterSaveReader.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "3ce839fc0904cc64da8a41cdf24d68c1",
+      "type": "Kingmaker.UnitLogic.FactLogic.GhostCriticalAndPrecisionImmunity",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.GhostCriticalAndPrecisionImmunity::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "GhostCriticalAndPrecisionImmunity",
+      "stage": "ghost-damage-defense",
+      "role": "target",
+      "deliveries": [
+        "spell",
+        "ray",
+        "weapon"
+      ],
+      "scope": "per-packet spell and weapon damage with known enhancement, precision and first weapon packet reality; attack critical confirmation remains unchanged",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AutomaticDefenseReader.cs",
+      "test": "tests/SpellSequenceTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/DefenseReader.cs",
+        "src/MitigationMath.cs",
+        "src/WeaponHealthProjection.cs",
+        "src/ProjectileWeaponDamageReader.cs",
+        "src/SupportedCombatRules.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "17ca5efa4aa3492bb1c13d862cdab05c",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddImmunityToCriticalHits",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddImmunityToCriticalHits::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "AddImmunityToCriticalHits",
+      "stage": "critical-threat-immunity",
+      "role": "target",
+      "deliveries": [
+        "ray",
+        "spell",
+        "weapon"
+      ],
+      "scope": "active target immunity blocks critical threat and confirmation, subject to the registered immunity bypasses",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/SpellSequenceTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellCriticalReader.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/AutomaticDefenseReader.cs",
+        "src/BetaModel.cs",
+        "tests/NativeDefenseTests.cs"
+      ]
+    },
+    {
+      "typeId": "49422e60214d45e088593660e644f656",
+      "type": "Kingmaker.Designers.Mechanics.Buffs.IgnoreTargetCritImmunity",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Buffs.IgnoreTargetCritImmunity::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "IgnoreTargetCritImmunity",
+      "stage": "critical-immunity-bypass",
+      "role": "target",
+      "deliveries": [
+        "ray",
+        "spell",
+        "weapon"
+      ],
+      "scope": "active target buff allows critical threats for its caster or a different group member, depending on the buff flags",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/SpellSequenceTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellCriticalReader.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs",
+        "src/AutomaticDefenseReader.cs",
+        "src/MitigationMath.cs",
+        "tests/NativeDefenseTests.cs"
+      ]
+    },
+    {
+      "typeId": "4c36b7540f8e36d47bdbefcb5399e518",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddEnergyVulnerability",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddEnergyVulnerability::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AddEnergyVulnerability",
+      "stage": "energy-vulnerability",
+      "role": "target",
+      "deliveries": [
+        "ray",
+        "spell"
+      ],
+      "scope": "matching energy packets from direct spells and supported damage triggers, with supported single-delivery target buff changes and known handler order",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellEnergyScalingReader.cs",
+      "test": "tests/SpellEnergyScalingTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ProjectedEffectState.cs",
+        "src/SpellBranchPreview.cs",
+        "src/OutgoingDamageReader.cs"
+      ]
+    },
+    {
+      "typeId": "37a48fead7a0ee341b7fe39f1166349d",
+      "type": "Kingmaker.UnitLogic.FactLogic.WeaponTrainingAttackStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.WeaponTrainingAttackStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "component": "WeaponTrainingAttackStatReplacement",
+      "stage": "attack-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "selected weapon with positive training rank and readable current and candidate weapon attack attributes",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AttackAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "3e21dbbac8ea58f43aab621a52dd6c82",
+      "type": "Kingmaker.UnitLogic.FactLogic.AttackStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AttackStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "component": "AttackStatReplacement",
+      "stage": "attack-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "selected weapon declared type or subcategory, active damage-grace eligibility where applicable, higher or equal attribute modifier",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AttackAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "261095f53dca80c47af6820c9bc20498",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "ShareFavoredEnemies",
+      "stage": "favored-enemy-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "touch-attack"
+      ],
+      "scope": "active shared effect, master or context caster, matching target facts and integer half; attack-roll preparation",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/FavoredEnemyReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "261095f53dca80c47af6820c9bc20498",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus)",
+      "component": "ShareFavoredEnemies",
+      "stage": "favored-enemy-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "touch-attack"
+      ],
+      "scope": "strongest modeled personal or shared FavoredEnemy modifier for the selected target",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/FavoredEnemyReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "261095f53dca80c47af6820c9bc20498",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ShareFavoredEnemies::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon)",
+      "component": "ShareFavoredEnemies",
+      "stage": "favored-enemy-damage",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "raw owned weapon bonus plus distinct shared stat modifiers, skips identical modifiers copied from the live stat; target-linked completed damage reused as observed",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/FavoredEnemyReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponGroupDamageReader.cs"
+      ]
+    },
+    {
+      "typeId": "42590f77bad2c70469e8121873a43a1f",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.WeaponGroupAttackBonusEquipment",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.WeaponGroupAttackBonusEquipment::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "component": "WeaponGroupAttackBonusEquipment",
+      "stage": "weapon-group-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "subscribed enchantment on the attacker's equipped item; selected weapon group; fixed value with descriptor at targetless attack stage",
+      "status": "partial",
+      "evidence": "equipment-and-formula-fixture",
+      "reader": "src/WeaponGroupAttackReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/EquippedEffectIndex.cs",
+        "src/EffectAudit.cs",
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "4bd2f81e8da26ff4f930efc5125b29f2",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.WeaponGroupDamageBonusEquipment",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.WeaponGroupDamageBonusEquipment::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponGroupDamageBonusEquipment",
+      "stage": "weapon-group-damage",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "subscribed enchantment on the attacker's equipped item; selected weapon group; fixed untyped stackable weapon damage",
+      "status": "partial",
+      "evidence": "equipment-and-formula-fixture",
+      "reader": "src/WeaponGroupDamageReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/EquippedEffectIndex.cs",
+        "src/EffectAudit.cs",
+        "src/WeaponDamageProjection.cs",
+        "src/WeaponDamageTrace.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "f50fa19122620204fb6133a41dfacc22",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponGroupAttackBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponGroupAttackBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "component": "WeaponGroupAttackBonus",
+      "stage": "weapon-group-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active fact, selected weapon fighter group, readable context multiplier and rank; combines modeled weapon attack event modifiers by descriptor",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponGroupAttackReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/BetaRuntime.cs",
+        "src/ReadOnlyCombatReader.cs",
+        "src/RuleBonusMath.cs"
+      ]
+    },
+    {
+      "typeId": "1fe7ffa19c7c9c74599eb2102bc03bfa",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponGroupDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponGroupDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponGroupDamageBonus",
+      "stage": "weapon-group-damage",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active fact, selected weapon fighter group, readable context value and rank; raw damage stat modifiers and strongest weapon training with ordered removal of lower existing training modifiers; observed weapon damage reused without a second addition",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponGroupDamageReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/WeaponEffectMath.cs",
+        "src/WeaponDamageProjection.cs",
+        "src/WeaponDamageTrace.cs",
+        "src/BetaRuntime.cs",
+        "src/ReadOnlyCombatReader.cs",
+        "src/WeaponActionModifiers.cs",
+        "tests/CombatRegression67Tests.cs"
+      ]
+    },
+    {
+      "typeId": "e0d645e856805354d92a0fbe50d34215",
+      "component": "DistanceAttackBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus",
+      "stage": "attack",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "ranged, inclusive reach, untyped stackable",
+      "status": "partial",
+      "evidence": "arithmetic",
+      "reader": "src/AttackEffectReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DistanceAttackBonus",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DistanceAttackBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus)",
+      "dependencies": [
+        "src/AttackEffectRules.cs"
+      ]
+    },
+    {
+      "typeId": "2581b7f8180686f4d8b3f5ab6d672e14",
+      "component": "DistanceDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage",
+      "stage": "damage",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "active ranged weapon or supported ray, first damage component, additional damage enabled",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AttackEffectReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DistanceDamageBonus",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DistanceDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage)",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/WeaponDamageProjection.cs",
+        "src/WeaponDamageTrace.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellDamagePreview.cs",
+        "tools/check_attack_migration.py",
+        "tests/rule_coverage_test.py"
+      ]
+    },
+    {
+      "typeId": "f4a1552025d5b7247b570f8e2df88b9f",
+      "component": "WeaponFocusParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "stage": "attack",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "matching category, mythic fact, untyped stackable",
+      "status": "partial",
+      "evidence": "arithmetic",
+      "reader": "src/AttackEffectReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponFocusParametrized",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponFocusParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "dependencies": [
+        "src/AttackEffectRules.cs"
+      ]
+    },
+    {
+      "typeId": "ed134c3349f647269ca648a850a41ebf",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AscendantElement",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AscendantElement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AscendantElement",
+      "stage": "energy-defense",
+      "deliveries": [
+        "weapon",
+        "ray",
+        "spell",
+        "ray-trigger"
+      ],
+      "scope": "matching typed immunity and typed energy resistance including pools, other declines pending",
+      "status": "partial",
+      "evidence": "active-component-and-final-damage-fixture",
+      "reader": "src/EnergyBypassReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AutomaticDefenseReader.cs",
+        "src/SpellDamagePreview.cs",
+        "src/SpellSequenceMath.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs",
+        "src/OutgoingDamageReader.cs",
+        "src/SupportedCombatRules.cs",
+        "tools/check_attack_migration.py",
+        "tests/rule_coverage_test.py"
+      ]
+    },
+    {
+      "typeId": "c2129f96be33c7e45917aabea8b92623",
+      "type": "Kingmaker.UnitLogic.Mechanics.Components.AddOutgoingDamageTrigger",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.Mechanics.Components.AddOutgoingDamageTrigger::OnEventDidTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleDealDamage)",
+      "component": "AddOutgoingDamageTrigger",
+      "stage": "outgoingDamage",
+      "deliveries": [
+        "ray",
+        "direct-spell",
+        "spell-branch"
+      ],
+      "scope": "single static energy damage action for direct ability damage; optional ability type, descriptor mask and energy filters; one rider per matching original event; positive original damage gate after modeled reductions; supported fact-context numeric comparisons for player faction; death filters and cross-component chains pending; action context controls critical multiplier and supported metamagic",
+      "status": "partial",
+      "evidence": "packet-math-and-selected-display",
+      "reader": "src/OutgoingDamageReader.cs",
+      "test": "tests/SpellSequenceTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellSequenceMath.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EffectAudit.cs",
+        "src/AttackEffectRules.cs",
+        "src/ProtectedSpellSequenceMath.cs",
+        "src/MeanShieldApproximation.cs",
+        "src/SpellCriticalReader.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "acc654ad7627bba46bef3ce196852513",
+      "type": "Kingmaker.Designers.Mechanics.Buffs.DamageBonusAgainstTarget",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Buffs.DamageBonusAgainstTarget::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "DamageBonusAgainstTarget",
+      "stage": "targetDamage",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "direct-spell"
+      ],
+      "scope": "Target buff context scalar added to first damage entry, applied to weapon or allowed spell damage; unresolved dynamic values disclosed",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellBonusReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "34f01b4e062075c408523fbf92871dc5",
+      "type": "Kingmaker.Designers.Mechanics.Facts.SpecificSpellDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.SpecificSpellDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "SpecificSpellDamageBonus",
+      "stage": "spellDamage",
+      "deliveries": [
+        "direct-spell"
+      ],
+      "scope": "static modifier on direct spell damage entries with matching ability",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellBonusReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "06f4743fe4c336d4caf8d5612e26af3b",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DiceDamageBonusOnSpell",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DiceDamageBonusOnSpell::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "DiceDamageBonusOnSpell",
+      "stage": "spellDamage",
+      "deliveries": [
+        "direct-spell"
+      ],
+      "scope": "bonus per effective die on nonprecision direct spell damage entries with matching spell and caster",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellBonusReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "b28a328470454009a7413b591eb4d867",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DraconicBloodlineArcana",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DraconicBloodlineArcana::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "DraconicBloodlineArcana",
+      "stage": "spellDamage",
+      "deliveries": [
+        "direct-spell"
+      ],
+      "scope": "bonus per effective die on nonprecision direct damage entries gated by ability type and descriptor",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellBonusReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "7a506f785235d39409ef96dd26903afb",
+      "type": "Kingmaker.Designers.Mechanics.Facts.SpellPenetrationBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.SpellPenetrationBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck)",
+      "component": "SpellPenetrationBonus",
+      "stage": "penetration",
+      "deliveries": [
+        "spell-resistance-check"
+      ],
+      "scope": "Initiator fact-gated descriptor bonus with supported values from the effect context",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellPenetrationPreview.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/RuleBonusMath.cs",
+        "src/SpellResistanceReader.cs"
+      ]
+    },
+    {
+      "typeId": "3b93227eafd240bc90fb39bb2be36dd3",
+      "type": "Kingmaker.Designers.Mechanics.Facts.SpellPenetrationMythicBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.SpellPenetrationMythicBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck)",
+      "component": "SpellPenetrationMythicBonus",
+      "stage": "penetration",
+      "deliveries": [
+        "spell-resistance-check"
+      ],
+      "scope": "Initiator mythic rank, halved without referenced greater feat, as untyped stackable bonus",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellPenetrationPreview.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/RuleBonusMath.cs",
+        "src/SpellResistanceReader.cs"
+      ]
+    },
+    {
+      "typeId": "d9e3c414507207e4a9e387ec3be71a81",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AlliedSpellcaster",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AlliedSpellcaster::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck)",
+      "component": "AlliedSpellcaster",
+      "stage": "penetration",
+      "deliveries": [
+        "spell-resistance-check"
+      ],
+      "scope": "Initiator untyped stackable bonus once per active component with a living, targetable, visible non-enemy partner in the blueprint radius. Partner fact presence or Solo Tactics required.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellPenetrationPreview.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/NearbyTeamworkReader.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewPanel.cs",
+        "src/RuleBonusMath.cs",
+        "src/SpellResistanceReader.cs"
+      ]
+    },
+    {
+      "typeId": "7709546e9696d66498311acb3c204643",
+      "type": "Kingmaker.Designers.Mechanics.Facts.Take10ForSuccess",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSkillCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.Take10ForSuccess::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSkillCheck)",
+      "component": "Take10ForSuccess",
+      "stage": "sr-skill",
+      "deliveries": [
+        "replacement-skill-check"
+      ],
+      "scope": "Single replacement check, matching effective stat and no device item type. Take 10 only on base success.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellResistanceSkillReader.cs",
+      "test": "tests/ActiveProbabilityTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPenetrationPreview.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/ActiveD20Reader.cs",
+        "src/D20RollModel.cs",
+        "src/SpellResistanceReader.cs"
+      ]
+    },
+    {
+      "typeId": "4465fb627c7f3604ebda59d742581ff2",
+      "type": "Kingmaker.Designers.Mechanics.Buffs.SkillSuccessIfBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSkillCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Buffs.SkillSuccessIfBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSkillCheck)",
+      "component": "SkillSuccessIfBonus",
+      "stage": "sr-skill",
+      "deliveries": [
+        "replacement-skill-check"
+      ],
+      "scope": "Single readable context setter on a replacement check. Applies only when it turns a failed roll into a success; later consumption is not forecast across targets.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellResistanceSkillReader.cs",
+      "test": "tests/ActiveProbabilityTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPenetrationPreview.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/ActiveD20Reader.cs",
+        "src/D20RollModel.cs",
+        "src/SpellResistanceReader.cs"
+      ]
+    },
+    {
+      "typeId": "306292a5a570d7d4bb9a3858bcd26869",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AdvanceArmorStats",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AdvanceArmorStats::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance)",
+      "component": "AdvanceArmorStats",
+      "stage": "arcane-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Shift the exact equipped armor or shield armor component owned by the enchantment.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "80ae0054466b76d41be6060fc0ef77a8",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ArcaneArmorProficiency",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ArcaneArmorProficiency::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance)",
+      "component": "ArcaneArmorProficiency",
+      "stage": "arcane-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Ignore matching armor and shield groups independently, with mithral armor category adjustment.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "94fff8fcdea409344bad131635954ef4",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ArcaneSpellFailureIncrease",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ArcaneSpellFailureIncrease::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance)",
+      "component": "ArcaneSpellFailureIncrease",
+      "stage": "arcane-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Rank-scaled signed armor, shield, or universal adjustment.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "8dd8327f4bfaed54aab50e4925bbab4f",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ArcaneSpellFailureModify",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ArcaneSpellFailureModify::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateArcaneSpellFailureChance)",
+      "component": "ArcaneSpellFailureModify",
+      "stage": "arcane-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Per-slot base chance, multiplier and additive shift, with rank scaling and game rounding.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "802d0d73d1866364cb9bfcc92fc12a8a",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddSpellFailureChance",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddSpellFailureChance::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell)",
+      "component": "AddSpellFailureChance",
+      "stage": "cast-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Ordinary maximum failure chance on a spell cast, excluding potions and held touch discharge.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "a7f960f68432d9b4eb40e7b89096f1a5",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddSpellTypeFailureChance",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddSpellTypeFailureChance::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell)",
+      "component": "AddSpellTypeFailureChance",
+      "stage": "cast-failure",
+      "deliveries": [
+        "spell-cast"
+      ],
+      "scope": "Ordinary maximum failure chance when the spellbook matches the arcane, divine or alchemist filter.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellFailureReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "1496c63d7be6f5344ab0ccbbce5fea57",
+      "type": "Kingmaker.Designers.Mechanics.Facts.IgnoreSpellResistanceForSpells",
+      "event": "Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.IgnoreSpellResistanceForSpells::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck)",
+      "component": "IgnoreSpellResistanceForSpells",
+      "stage": "sr-bypass",
+      "deliveries": [
+        "spell-resistance-check"
+      ],
+      "scope": "Active initiator ignores resistance for all spells or matching delivery blueprint or immediate parent. The explicit bypass takes priority over registered spell immunity in IsSpellResisted.",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/SpellPenetrationPreview.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/RuleBonusMath.cs"
+      ]
+    },
+    {
+      "typeId": "665cc60ff8589f14f8be49851472d736",
+      "type": "Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "CriticalConfirmationBonus",
+      "stage": "critical-confirmation",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "Initiator range-gated contextual confirmation bonus plus flat value; positive-only uses the contextual contribution",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponEffectMath.cs",
+        "src/D20RollModel.cs",
+        "src/BetaModel.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "0868746cb18e56b45b6699bfeb38c523",
+      "type": "Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponCriticalConfirmationBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponCriticalConfirmationBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "WeaponCriticalConfirmationBonus",
+      "stage": "critical-confirmation",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "Selected item active enchantments add their supported confirmation values; implicit ray item enchantments pending",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponEffectMath.cs",
+        "src/D20RollModel.cs",
+        "src/BetaModel.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "c6af3fb7b307cc24583e62c91b232e58",
+      "type": "Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAC",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAC)",
+      "component": "CriticalConfirmationACBonus",
+      "stage": "critical-confirmation-ac",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "Target confirmation-only AC from supported typed or untyped effect context values",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ProjectedStatMath.cs",
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "4a0f68532923173439fc14911b0ef9c5",
+      "type": "Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonusAgainstFactOwner",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAC",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonusAgainstFactOwner::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAC)",
+      "component": "CriticalConfirmationACBonusAgainstFactOwner",
+      "stage": "critical-confirmation-ac",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "Target confirmation-only AC conditioned on attacker possessing the referenced fact",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ProjectedStatMath.cs",
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "018c182245602ee48bc6f795245c6fda",
+      "type": "Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonusInHeavyArmor",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAC",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.CriticalConfirmationACBonusInHeavyArmor::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAC)",
+      "component": "CriticalConfirmationACBonusInHeavyArmor",
+      "stage": "critical-confirmation-ac",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "Target confirmation-only AC in heavy armor; bonus scaled by current fact rank",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ProjectedStatMath.cs",
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "6837771c38e44ed78d1829469047bc86",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AutoConfirmCritAgainstFlanked",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AutoConfirmCritAgainstFlanked::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "AutoConfirmCritAgainstFlanked",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "current flanked target",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "efa7a906aaa60974cbdd1590a817f6d0",
+      "type": "Kingmaker.Designers.Mechanics.Facts.CritAutoconfirmAgainstAlignment",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.CritAutoconfirmAgainstAlignment::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "CritAutoconfirmAgainstAlignment",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "target raw alignment matches required alignment component",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "6fd75aca8fe021d40afb330524413b24",
+      "type": "Kingmaker.Designers.Mechanics.Facts.InitiatorCritAutoconfirm",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.InitiatorCritAutoconfirm::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "InitiatorCritAutoconfirm",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "active initiator effect",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "a639978d48d1cf74c999f499c01eed50",
+      "type": "Kingmaker.Designers.Mechanics.Facts.KensaiWeaponMastery",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.KensaiWeaponMastery::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "KensaiWeaponMastery",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "selected favored category and matching equipped weapon",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "a864eea8ed142d44fb4f1b2145e9a43d",
+      "type": "Kingmaker.Designers.Mechanics.Facts.TargetCritAutoconfirm",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.TargetCritAutoconfirm::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "TargetCritAutoconfirm",
+      "stage": "automatic-critical-confirmation",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "active target effect",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "5ed09a53ba774774181753098266dfef",
+      "type": "Kingmaker.Designers.Mechanics.Facts.TargetCritAutoconfirmFromCaster",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.TargetCritAutoconfirmFromCaster::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "TargetCritAutoconfirmFromCaster",
+      "stage": "automatic-critical-confirmation",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "attacker is the source of the active target effect",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "0f8ff32397230bc45b97b05e737fe26d",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponCritAutoconfirmAgainstAlignment",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponCritAutoconfirmAgainstAlignment::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "WeaponCritAutoconfirmAgainstAlignment",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "selected item owns the active enchantment and target raw alignment matches",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "54de5ab160819b0459cc4888deee9337",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponCritAutoconfirmAgainstSize",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponCritAutoconfirmAgainstSize::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "WeaponCritAutoconfirmAgainstSize",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "selected item owns the active enchantment and target blueprint size matches",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "634310615344cf240b52b56c29bb531b",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponMasteryParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponMasteryParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "WeaponMasteryParametrized",
+      "stage": "automatic-critical-confirmation",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "chosen weapon category matches the attack",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "634310615344cf240b52b56c29bb531b",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponMasteryParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponMasteryParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponMasteryParametrized",
+      "stage": "weapon-mastery-multiplier",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "chosen weapon category matches the attack",
+      "status": "partial",
+      "evidence": "selection-only",
+      "reader": "src/CriticalConfirmationReader.cs",
+      "test": "tests/BetaTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellCriticalReader.cs"
+      ]
+    },
+    {
+      "typeId": "1b90c8abdc5fd7d4584e266e1577db33",
+      "type": "Kingmaker.WeaponTrainingDamageBonusStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.WeaponTrainingDamageBonusStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponTrainingDamageBonusStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "positive selected weapon training rank and a strictly better attribute",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "61c3c6437aa50674b9fdac581a5900c9",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponTypeDamageStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponTypeDamageStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponTypeDamageStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "matching weapon category and readable offhand; the two-handed flag follows the game handler even on category mismatch",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs",
+        "src/WeaponHandState.cs"
+      ]
+    },
+    {
+      "typeId": "0a6535818f704782acf72f64022e5fe7",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AnyWeaponDamageStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AnyWeaponDamageStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "AnyWeaponDamageStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "melee, subcategory and training filters with a strictly better attribute",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "904eae026741a5241a2c9aca83f98187",
+      "type": "Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponDamageStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponDamageStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponDamageStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active selected weapon enchantment, existing wielder and optional Weapon Finesse gate",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "63ffdb143907e1147920ffb7c79a603d",
+      "type": "Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponDamageMultiplierStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.WeaponEnchants.WeaponDamageMultiplierStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponDamageMultiplierStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "selected weapon enchantment with readable attribute and finite explicit multiplier",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "82567f898848ed84580006300f1eccda",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.EquipmentWeaponTypeDamageStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.EquipmentWeaponTypeDamageStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "EquipmentWeaponTypeDamageStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active wielded gear and the game's weapon category, natural, unarmed and finesse filters",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "b0a470b8871c63241a402d996cea5fb1",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.NaturalDamageStatReplacement",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.NaturalDamageStatReplacement::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "NaturalDamageStatReplacement",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active equipped enchantment and selected natural weapon",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs"
+      ]
+    },
+    {
+      "typeId": "9c39a0217335fc2479aaddb6ae7c4f46",
+      "type": "Kingmaker.Designers.Mechanics.Facts.TwoWeaponFightingDamagePenalty",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.TwoWeaponFightingDamagePenalty::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "TwoWeaponFightingDamagePenalty",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active two-weapon penalty with readable hand slots and equipment, including double weapons, shield bashes, empty-hand identity and Double Slice",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs",
+        "src/WeaponHandState.cs"
+      ]
+    },
+    {
+      "typeId": "19b5c5b41f1e4134cb7764753e1ba1d4",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DamageGrace",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DamageGrace::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "DamageGrace",
+      "stage": "weapon-damage-ability",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active weapon category parameter, readable hand state and shield proficiency group, strictly better Dexterity",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponDamageAbilityReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaRuntime.cs",
+        "src/WeaponFallbackMath.cs",
+        "src/EquippedEffectIndex.cs",
+        "src/WeaponHandState.cs"
+      ]
+    },
+    {
+      "typeId": "deac1229ca943c34482834b2e439f05e",
+      "type": "Kingmaker.Designers.Mechanics.Facts.TwoWeaponFightingAttackPenalty",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.TwoWeaponFightingAttackPenalty::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonusWithoutTarget)",
+      "component": "TwoWeaponFightingAttackPenalty",
+      "stage": "two-weapon-attack-penalty",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "full attacks with readable primary and secondary weapon slots, source rank, light and trained offhand, shield mastery and mythic feat",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TwoWeaponAttackReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponHandState.cs",
+        "src/WeaponModelRules.cs",
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "d73c00dd13a34cd78ddf0acb8cfbd416",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddClusteredAttack",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddClusteredAttack::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon)",
+      "component": "AddClusteredAttack",
+      "stage": "clustered-dr",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "same-attacker full attack with readable slot order and fixed physical DR, weapon-category start, same-target accumulated reduction, bypass and mirror images, and capped main/temporary HP distribution, including up to four independent registered shields and multiple ordinary energy components with shared event limits for matching elements",
+      "status": "partial",
+      "evidence": "arithmetic",
+      "reader": "src/AutomaticDefenseReader.cs",
+      "test": "tests/StatefulFeatureTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/BetaModel.cs",
+        "src/BetaRuntime.cs",
+        "src/FullAttackReader.cs",
+        "src/MitigationMath.cs",
+        "src/SupportedCombatRules.cs",
+        "src/WeaponHealthProjection.cs",
+        "tests/ShieldApproximationTests.cs"
+      ]
+    },
+    {
+      "typeId": "41441263d8474f659046657b3c1265b8",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.IgnoreResistanceForDamageFromEnchantment",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.IgnoreResistanceForDamageFromEnchantment::OnEventDidTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "IgnoreResistanceForDamageFromEnchantment",
+      "stage": "weapon-enchantment-defense",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "same-source enchantment damage dice and copied description flags; fixed typed defense, ordered independent shields including multiple protected ordinary energy components per strike, and health projection",
+      "status": "partial",
+      "evidence": "active-enchantment-and-final-damage-fixture",
+      "reader": "src/WeaponEnchantmentDefense.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs",
+        "src/BetaModel.cs",
+        "src/MitigationMath.cs",
+        "src/DefenseContracts.cs",
+        "src/WeaponHealthProjection.cs",
+        "tests/ShieldApproximationTests.cs"
+      ]
+    },
+    {
+      "typeId": "41441263d8474f659046657b3c1265b8",
+      "type": "Kingmaker.Designers.Mechanics.EquipmentEnchants.IgnoreResistanceForDamageFromEnchantment",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.EquipmentEnchants.IgnoreResistanceForDamageFromEnchantment::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "IgnoreResistanceForDamageFromEnchantment",
+      "stage": "weapon-enchantment-defense",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active selected enchantment with matching source fact for supported weapon damage dice and fixed typed defense; unmatched recipients and shared state remain partial",
+      "status": "partial",
+      "evidence": "active-enchantment-and-final-damage-fixture",
+      "reader": "src/WeaponEnchantmentDefense.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/ReadOnlyCombatReader.cs",
+        "src/TargetCombatReader.cs",
+        "src/BetaModel.cs",
+        "src/MitigationMath.cs",
+        "src/DefenseContracts.cs"
+      ]
+    },
+    {
+      "typeId": "f4eba19e9bc376b4aad27b2007fd217a",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ConcentrationBonus",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ConcentrationBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams)",
+      "component": "ConcentrationBonus",
+      "stage": "cast-concentration",
+      "role": "actor",
+      "deliveries": [
+        "spell"
+      ],
+      "scope": "active subscribed source, required fact, readable context scalar and supported pre-cast concentration",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellConcentrationReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/NearbyTeamworkReader.cs",
+        "src/SpellParameterReader.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs"
+      ]
+    },
+    {
+      "typeId": "e63acf898c427a54ba1335cbe3fea1e8",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ConcentrationBonusOnArmorType",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ConcentrationBonusOnArmorType::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams)",
+      "component": "ConcentrationBonusOnArmorType",
+      "stage": "cast-concentration",
+      "role": "actor",
+      "deliveries": [
+        "spell"
+      ],
+      "scope": "active subscribed source, current armor category, readable context scalar and supported pre-cast concentration",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellConcentrationReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/NearbyTeamworkReader.cs",
+        "src/SpellParameterReader.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs"
+      ]
+    },
+    {
+      "typeId": "b5ae3692d7f845c43913b5356e667d0a",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ShieldedCaster",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ShieldedCaster::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCalculateAbilityParams)",
+      "component": "ShieldedCaster",
+      "stage": "cast-concentration",
+      "role": "actor",
+      "deliveries": [
+        "spell"
+      ],
+      "scope": "best eligible ally in current line of sight and range, Solo Tactics, readable secondary-hand shield and supported pre-cast concentration",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellConcentrationReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/NearbyTeamworkReader.cs",
+        "src/SpellParameterReader.cs",
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellPreviewMath.cs"
+      ]
+    },
+    {
+      "typeId": "ea8f039687128954fa922df49eb30443",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddIncorporealDamageDivisor",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddIncorporealDamageDivisor::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AddIncorporealDamageDivisor",
+      "stage": "defense",
+      "role": "target",
+      "deliveries": [
+        "spell",
+        "ray",
+        "weapon"
+      ],
+      "scope": "subscribed exact target handler, direct non-weapon physical and energy damage and supported outgoing energy damage, with blueprint traits and current enemy difficulty adjustment; weapon and enchantment packets with known enhancement and reality",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AutomaticDefenseReader.cs",
+      "test": "tests/SpellSequenceTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/DefenseReader.cs",
+        "src/SupportedCombatRules.cs",
+        "src/SpellSequenceMath.cs",
+        "src/ProtectedSpellSequenceMath.cs",
+        "src/MeanShieldApproximation.cs",
+        "src/SpellBranchMath.cs",
+        "src/PitSpellPreview.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs",
+        "src/OutgoingDamageReader.cs",
+        "src/SpellDamagePreview.cs",
+        "src/BetaRuntime.cs",
+        "src/BetaModel.cs",
+        "src/MitigationMath.cs",
+        "src/WeaponHealthProjection.cs"
+      ]
+    },
+    {
+      "typeId": "271fc6f7786c7bf4087c196cc8556738",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponReality",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponReality::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage)",
+      "component": "WeaponReality",
+      "stage": "weapon-reality",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active enchantment on selected weapon, first weapon damage component, incorporeal reduction",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/ReadOnlyCombatReader.cs",
+      "test": "tests/NativeDefenseTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AutomaticDefenseReader.cs",
+        "src/BetaRuntime.cs",
+        "src/DefenseContracts.cs",
+        "src/MitigationMath.cs",
+        "src/BetaModel.cs",
+        "src/WeaponHealthProjection.cs"
+      ]
+    },
+    {
+      "typeId": "881071eef250f154297b9d1dd33a2173",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddIncomingDamageWeaponProperty",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddIncomingDamageWeaponProperty::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage)",
+      "component": "AddIncomingDamageWeaponProperty",
+      "stage": "incoming-weapon-properties",
+      "role": "target",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active effect on current target, first physical weapon component, type and range filters, adds magic, form and material with installed alignment and reality checks",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/IncomingWeaponPropertyReader.cs",
+      "test": "tests/NativeDefenseTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AutomaticDefenseReader.cs",
+        "src/SupportedCombatRules.cs",
+        "src/DefenseContracts.cs",
+        "src/MitigationMath.cs"
+      ]
+    },
+    {
+      "typeId": "a1d2cd2c99d5ea2428dfe069d71945b0",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddOutgoingPhysicalDamageProperty",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddOutgoingPhysicalDamageProperty::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RulePrepareDamage)",
+      "component": "AddOutgoingPhysicalDamageProperty",
+      "stage": "outgoing-physical-properties",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "spell"
+      ],
+      "scope": "active handler on current source, primary physical weapon packet or a direct nonweapon physical action for unrestricted all-physical effects; weapon range, type, natural attacks and current target fact",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/OutgoingPhysicalPropertyReader.cs",
+      "test": "tests/NativeDefenseTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AutomaticDefenseReader.cs",
+        "src/SupportedCombatRules.cs",
+        "src/DefenseContracts.cs",
+        "src/MitigationMath.cs",
+        "src/DefenseReader.cs",
+        "tests/SpellSequenceTests.cs"
+      ]
+    },
+    {
+      "typeId": "b0b3e49861f20fe4abc723e469c1db9d",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponParametersDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponParametersDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponParametersDamageBonus",
+      "stage": "weapon-parameter-damage",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "weapon-stats event, active subscriptions with readable source context and matching selected weapon; pending simple values use rank one",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponParameterDamageReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponDamageProjection.cs",
+        "src/ReadOnlyCombatReader.cs",
+        "src/BetaRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "b0b3e49861f20fe4abc723e469c1db9d",
+      "type": "Kingmaker.Designers.Mechanics.Facts.WeaponParametersDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.WeaponParametersDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "WeaponParametersDamageBonus",
+      "stage": "projectile-parameter-damage",
+      "role": "actor",
+      "deliveries": [
+        "spell-projectile"
+      ],
+      "scope": "direct physical spell damage with readable source and eligible ranged projectile or non-archer kinetic blast; no touch projectiles or modifier-immune damage",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponParameterDamageReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellProjectileDamageDelivery.cs",
+        "src/SpellDamagePreview.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "ca66e7a5ee1de8345ba650ab5e25f6f4",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalEdgeParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalEdgeParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "ImprovedCriticalEdgeParametrized",
+      "stage": "projectile-critical-stats",
+      "role": "actor",
+      "deliveries": [
+        "ray",
+        "spell-projectile"
+      ],
+      "scope": "ordinary direct projectile with loaded weapon and matching active category or completed weapon stats",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellCriticalReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "2c1fc1425481452faa9ea9bcc99269c7",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalMythicParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalMythicParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "ImprovedCriticalMythicParametrized",
+      "stage": "projectile-critical-stats",
+      "role": "actor",
+      "deliveries": [
+        "ray",
+        "spell-projectile"
+      ],
+      "scope": "ordinary direct projectile with loaded weapon and matching active category or completed weapon stats",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellCriticalReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "1d16762e08769f746b3870bf86877164",
+      "type": "Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalParametrized",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.ImprovedCriticalParametrized::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "ImprovedCriticalParametrized",
+      "stage": "projectile-critical-stats",
+      "role": "actor",
+      "deliveries": [
+        "ray",
+        "spell-projectile"
+      ],
+      "scope": "ordinary direct projectile with loaded weapon and matching active category or completed weapon stats",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellCriticalReader.cs",
+      "test": "tests/ActiveEffectIndexTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellSequenceProjection.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "fdfa816c4d184df2b779f869d25aba9f",
+      "type": "Kingmaker.Designers.Mechanics.Buffs.SpellTurning",
+      "event": "Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Buffs.SpellTurning::OnEventDidTrigger(Kingmaker.RuleSystem.Rules.Abilities.RuleCastSpell)",
+      "component": "SpellTurning",
+      "stage": "spell-turning",
+      "role": "target",
+      "deliveries": [
+        "spell",
+        "ray"
+      ],
+      "scope": "loaded target direct or confirmed main target; SR, descriptor and explicit blueprint filters; original target blocked, reverse direct delivery approximated from original parameters; complex area unresolved",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellTurningReader.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellPreviewRuntime.cs",
+        "src/SpellCheckRecord.cs",
+        "src/HealthProjectionSelection.cs",
+        "src/SpellDisplayEstimate.cs",
+        "src/PassiveSpellDiagnostics.cs"
+      ]
+    },
+    {
+      "typeId": "f4c34b48a6df1a9469f58959fb1259cf",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddDamageDecline",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddDamageDecline::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AddDamageDecline",
+      "stage": "incoming-damage-decline",
+      "role": "target",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "ordinary weapon physical components, KineticBlast excluded, strongest known decline factor",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AutomaticDefenseReader.cs",
+      "test": "tests/Program.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/MitigationMath.cs",
+        "src/BetaModel.cs"
+      ]
+    },
+    {
+      "typeId": "926776aaac4f41d5b8ad3c2f5f6af5c5",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AngelSwordAdditionalDamageAndHeal",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AngelSwordAdditionalDamageAndHeal::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AngelSwordAdditionalDamageAndHeal",
+      "stage": "spell-dice-modifier",
+      "role": "actor",
+      "deliveries": [
+        "spell",
+        "ray"
+      ],
+      "scope": "ability damage action first component, native context caster cloak and additional-dice maximization flags, Bolstered base before modifier; split/shared and healing unresolved",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellDamagePreview.cs",
+      "test": "tests/SpellPreviewTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/SpellDamageMath.cs",
+        "src/SpellBranchPreview.cs"
+      ]
+    },
+    {
+      "typeId": "1cb83895ae01f2641987dae1cbe5bca0",
+      "type": "Kingmaker.UnitLogic.FactLogic.AddDamageResistanceHardness",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.UnitLogic.FactLogic.AddDamageResistanceHardness/HardnessResistanceRuntime::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "AddDamageResistanceHardness",
+      "stage": "hardness",
+      "role": "target",
+      "deliveries": [
+        "weapon",
+        "spell"
+      ],
+      "scope": "registered fixed hardness and object durability, uniform hardness allowance across ordinary weapon packet, eligible energy and direct spell component; pooled or mixed hardness sources remain partial",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/AutomaticDefenseReader.cs",
+      "test": "tests/Program.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/MitigationMath.cs",
+        "src/BetaModel.cs",
+        "src/SupportedCombatRules.cs",
+        "src/SpellSequenceMath.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "ed385ee72fa45734fa6314432585d552",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstFactOwner",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstFactOwner::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "AttackBonusAgainstFactOwner",
+      "stage": "target-fact-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "target fact/negation; static and supported context value, per-rank and typed target attack modifiers; observed target AB already contains it",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "ed385ee72fa45734fa6314432585d552",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstFactOwner",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstFactOwner::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus)",
+      "component": "AttackBonusAgainstFactOwner",
+      "stage": "target-fact-attack",
+      "role": "actor",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "target fact/negation; static and supported context value, per-rank and typed target attack modifiers; observed target AB already contains it",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "ef622955eecfcdb4ba6f16d2afe52569",
+      "type": "Kingmaker.Designers.Mechanics.Facts.DamageBonusAgainstFactOwner",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.DamageBonusAgainstFactOwner::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackWithWeapon)",
+      "component": "DamageBonusAgainstFactOwner",
+      "stage": "target-fact-damage",
+      "role": "actor",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "known target fact, rank and supported context value; raw temporary stat entry in independent or unlinked stats, already present in attack-linked completed stats",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/AttackEffectRules.cs",
+        "src/BetaRuntime.cs",
+        "src/WeaponGroupDamageReader.cs"
+      ]
+    },
+    {
+      "typeId": "431e250f3b237dc4f98548a4b61fb639",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AttackBonusConditional",
+      "event": "Kingmaker.RuleSystem.Rules.RuleAttackRoll",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AttackBonusConditional::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleAttackRoll)",
+      "component": "AttackBonusConditional",
+      "stage": "conditional-attack",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "active actor fact rank times context value; typed stacking and bounded fact, alignment and caster-owned target buff conditions",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponDamageConditions.cs",
+        "src/RuleBonusMath.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "431e250f3b237dc4f98548a4b61fb639",
+      "type": "Kingmaker.Designers.Mechanics.Facts.AttackBonusConditional",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Facts.AttackBonusConditional::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateAttackBonus)",
+      "component": "AttackBonusConditional",
+      "stage": "conditional-attack",
+      "deliveries": [
+        "weapon",
+        "ray"
+      ],
+      "scope": "active actor fact rank times context value; typed stacking and bounded fact, alignment and caster-owned target buff conditions",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/TargetCombatReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponDamageConditions.cs",
+        "src/RuleBonusMath.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellPreviewRuntime.cs"
+      ]
+    },
+    {
+      "typeId": "2e80d710d50c24d4e869f277a6b89803",
+      "type": "Kingmaker.Designers.Mechanics.Buffs.DamageBonusConditional",
+      "event": "Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage",
+      "handler": "System.Void Kingmaker.Designers.Mechanics.Buffs.DamageBonusConditional::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.Damage.RuleCalculateDamage)",
+      "component": "DamageBonusConditional",
+      "stage": "targetDamage",
+      "deliveries": [
+        "weapon",
+        "spell",
+        "ray",
+        "area"
+      ],
+      "scope": "active actor context value, target or wielder checks, optional weapon gate, first damage component and typed target-related modifier",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/SpellBonusReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponDamageConditions.cs",
+        "src/RuleBonusMath.cs",
+        "src/BetaRuntime.cs",
+        "src/SpellDamagePreview.cs"
+      ]
+    },
+    {
+      "typeId": "85fa3fbf0d4ee06478d09e259695eba8",
+      "type": "Kingmaker.UnitLogic.Buffs.Components.WeaponAttackTypeDamageBonus",
+      "event": "Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats",
+      "handler": "System.Void Kingmaker.UnitLogic.Buffs.Components.WeaponAttackTypeDamageBonus::OnEventAboutToTrigger(Kingmaker.RuleSystem.Rules.RuleCalculateWeaponStats)",
+      "component": "WeaponAttackTypeDamageBonus",
+      "stage": "weapon-parameter-damage",
+      "deliveries": [
+        "weapon"
+      ],
+      "scope": "active weapon attack-type filter, context scalar times configured multiplier and fact rank; native untyped stacking, completed weapon stats deduplicated, later buff changes read on refreshed state",
+      "status": "partial",
+      "evidence": "reader-and-formula-fixture",
+      "reader": "src/WeaponParameterDamageReader.cs",
+      "test": "tests/AttackEffectTests.cs",
+      "spec": "docs/ATTACK_RULE_MIGRATION.ko.md",
+      "dependencies": [
+        "src/WeaponDamageProjection.cs",
+        "src/BetaRuntime.cs"
+      ]
+    }
+  ]
+}

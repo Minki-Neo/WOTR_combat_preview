@@ -266,6 +266,50 @@ def probability_review(rows):
     }
 
 
+def separate_first_hit_damage(preview, events):
+    mark = preview.get('firstHitMark') or {}
+    if mark.get('rowMeanIncludesDamage') is not False:
+        return 0
+    normalize = lambda value: str(value or '').replace('-', '').lower()
+    source = normalize(mark.get('damageSourceBlueprintId'))
+    dice, sides = mark.get('dice'), mark.get('sides')
+    if not source or type(dice) is not int or dice < 1 or type(sides) is not int or sides < 1:
+        return 0
+    matches = []
+    for event in events:
+        trace = event.get('damageTrace') or {}
+        parts = trace.get('components') or []
+        values = [part.get('finalValue') for part in parts]
+        if (trace.get('componentsTruncated') is not False or trace.get('difficultyModifier') != 1
+                or trace.get('redirectedDamage') != 0 or any(type(value) is not int or value < 0 for value in values)
+                or sum(values) != event.get('reportedDamage')):
+            continue
+        for part in parts:
+            if (part.get('kind') == mark.get('kind') and part.get('diceModified') == f'{dice}d{sides}'
+                    and normalize((part.get('sourceFact') or {}).get('id')) == source):
+                matches.append(part['finalValue'])
+    return matches[0] if len(matches) == 1 else 0
+
+
+def effective_weapon_hit_branch(roll):
+    if roll.get('criticalConfirmed') is False:
+        return 'NormalHit'
+    if roll.get('criticalConfirmed') is not True:
+        return None
+    negated = (roll.get('rawInputs') or {}).get('fortificationNegatedCritical')
+    if type(negated) is bool:
+        return 'NormalHit' if negated else 'CriticalHit'
+    return None
+
+
+def observed_weapon_hit_branches(roll, traces):
+    branches = {trace.get('weaponHitBranch') for trace in traces} & {'NormalHit', 'CriticalHit'}
+    observed = effective_weapon_hit_branch(roll)
+    if observed is not None:
+        branches.add(observed)
+    return branches
+
+
 def weapon_roll_damage_review(rows):
     def number(value):
         return type(value) in (int, float) and -float('inf') < value < float('inf')
@@ -303,7 +347,7 @@ def weapon_roll_damage_review(rows):
                 'status': 'ReviewSpecialRuleOrArithmetic'})
     damage_cases = []
     unavailable = Counter()
-    compared = outlier_count = 0
+    compared = outlier_count = adjusted_count = excluded_total = 0
     for (session, roll_id, target), events in grouped.items():
         roll = rolls.get((session, roll_id))
         if not roll or identity(roll.get('target')) != target or roll.get('hit') is not True:
@@ -325,7 +369,15 @@ def weapon_roll_damage_review(rows):
             unavailable['PreviewRowUnavailable'] += 1
             continue
         model = model_rows[index]
-        critical = roll.get('criticalConfirmed') is True
+        branches = observed_weapon_hit_branches(roll, traces)
+        if len(branches) > 1:
+            unavailable['EffectiveCriticalOutcomeConflict'] += 1
+            continue
+        effective = next(iter(branches), None)
+        if effective is None and roll.get('criticalConfirmed') is True:
+            unavailable['EffectiveCriticalOutcomeUnavailable'] += 1
+            continue
+        critical = effective == 'CriticalHit'
         mean_basis = 'Critical' if critical else 'Normal'
         mean = model.get('meanOnCriticalHitAfterDefense' if critical else 'meanOnNormalHitAfterDefense')
         if mean is None:
@@ -340,14 +392,20 @@ def weapon_roll_damage_review(rows):
             continue
         compared += 1
         actual = sum(actuals)
-        outlier = actual > 0 if mean == 0 else actual > 2 * mean or actual < .25 * mean
+        separately_modeled = separate_first_hit_damage(preview, events)
+        if separately_modeled:
+            adjusted_count += 1
+            excluded_total += separately_modeled
+        row_damage = actual - separately_modeled
+        outlier = row_damage > 0 if mean == 0 else row_damage > 2 * mean or row_damage < .25 * mean
         if outlier:
             outlier_count += 1
         if outlier and len(damage_cases) < 24:
             damage_cases.append({'sessionId': session, 'rollEventId': roll_id, 'previewId': next(iter(ids)),
                 'recordSequences': [event.get('recordSequence') for event in events], 'damageEventCount': len(events),
-                'actualDamageSum': actual, 'previewMeanOnHit': mean, 'meanBasis': mean_basis, 'previewChanceWeightedExpected': model.get('expectedAfterDefense'),
-                'previewHitChance': model.get('hit'), 'ratioToMeanOnHit': actual / mean if mean else None,
+                'actualDamageSum': actual, 'rowComparableDamage': row_damage,
+                'separatelyModeledFirstHitDamage': separately_modeled, 'previewMeanOnHit': mean, 'meanBasis': mean_basis, 'previewChanceWeightedExpected': model.get('expectedAfterDefense'),
+                'previewHitChance': model.get('hit'), 'ratioToMeanOnHit': row_damage / mean if mean else None,
                 'previewDamageComponents': preview.get('damageComponents'),
                 'actualComponentTraces': [{'recordSequence': event.get('recordSequence'), 'eventId': event.get('eventId'),
                     'difficultyModifier': (event.get('damageTrace') or {}).get('difficultyModifier'),
@@ -359,8 +417,221 @@ def weapon_roll_damage_review(rows):
                 'd20': (roll.get('visibility') or {}).get('d20'), 'status': 'OutlierCandidateNotConfirmedError'})
     return {'checkedActualRolls': checked, 'explainedConcealmentOrImageMisses': explained,
         'rollReviewCaseCount': roll_review_count, 'rollReviewCases': roll_cases, 'damageGroupsWithConditionalMean': compared,
+        'firstHitDamageAdjustedGroups': adjusted_count, 'firstHitDamageExcludedTotal': excluded_total,
         'damageUnavailableReasons': dict(unavailable), 'damageOutlierCount': outlier_count, 'damageOutlierCandidates': damage_cases,
         'warning': 'Damage events are grouped by attack roll and target; outliers use conditional hit mean, not hit-weighted expectation. Critical means and unmatched identities are excluded. Candidate row/state changes, variance, extra damage and difficulty require review; a single outlier or roll does not validate or invalidate a probability.'}
+
+
+def weapon_primary_bonus_review(rows):
+    """A final damage event exposes target-related bonuses omitted by WeaponStats."""
+    counts, cases = Counter(), []
+    rolls = {(row.get('sessionId'), row.get('eventId')): row for row in rows
+             if row.get('kind') == 'observation'}
+    for row in rows:
+        if row.get('kind') != 'damage-observation' or row.get('hasWeaponAttack') is not True:
+            continue
+        roll = rolls.get((row.get('sessionId'), row.get('rollEventId')))
+        if not roll or roll.get('hit') is not True:
+            continue
+        trace = row.get('damageTrace') or {}
+        shown = trace.get('displayedInputs') or {}
+        begin = shown.get('inputAtAttackBegin') or {}
+        if (shown.get('attackLink') or {}).get('exactRuleIdentity') is not True:
+            continue
+        if any(str(row.get(key) or '').split(':', 1)[0] != str(begin.get(other) or '')
+               for key, other in (('attacker', 'actorId'), ('target', 'targetId'), ('weapon', 'weaponId'))):
+            continue
+        predicted = begin.get('damageComponents') or []
+        actual = trace.get('components') or []
+        if not predicted or not actual or trace.get('componentsTruncated'):
+            continue
+        before, after = predicted[0], actual[0]
+        if before.get('primaryWeaponDamage') is False or before.get('kind') != after.get('kind'):
+            continue
+        if not all(type(value) is int for value in (before.get('bonus'), after.get('bonus'), after.get('bonusTargetRelated'))):
+            continue
+        total = after['bonus'] + after['bonusTargetRelated']
+        delta = total - before['bonus']
+        status = 'candidateTotalMatches' if delta == 0 else 'candidateTotalDiffers'
+        counts[status] += 1
+        if len(cases) < 48:
+            cases.append({'recordSequence': row.get('recordSequence'), 'rollEventId': row.get('rollEventId'),
+                          'previewComparisonStatus': trace.get('previewComparisonStatus'),
+                          'predictedBonus': before['bonus'], 'actualWeaponStatsBonus': after['bonus'],
+                          'actualTargetRelatedBonus': after['bonusTargetRelated'], 'actualTotalBonus': total, 'delta': delta})
+    return {'counts': dict(counts), 'examples': cases,
+            'warning': 'Attack-begin candidate versus completed primary component; later state and packet changes remain possible.'}
+
+
+def weapon_damage_source_review(rows, use_attack_begin=False):
+    """Compare retained packets under one exactly associated weapon roll."""
+    def source_identity(source):
+        blueprint = str(source.get('blueprintId') or source.get('id') or '').replace('-', '').lower()
+        return blueprint, source.get('instanceId')
+
+    def entity_identity(value):
+        return str(value).split(':', 1)[0] if value else None
+
+    counts, examples, observed_only = Counter(), [], []
+    seen, groups = set(), {}
+    rolls = {(row.get('sessionId'), row.get('eventId')): row for row in rows if row.get('kind') == 'observation'}
+    for row in rows:
+        if row.get('kind') != 'damage-observation' or row.get('hasWeaponAttack') is not True:
+            continue
+        key = (row.get('sessionId'), row.get('eventId'))
+        if key[1] is None or key in seen:
+            continue
+        seen.add(key)
+        roll_id = row.get('rollEventId')
+        if not roll_id:
+            counts['rollIdUnavailable'] += 1
+            continue
+        # Redirected or follow-up damage can carry the original roll ID.
+        group = (key[0], roll_id, *(entity_identity(row.get(field)) for field in ('attacker', 'target', 'weapon')))
+        groups.setdefault(group, []).append(row)
+
+    for (session, roll_id, actor, target, weapon), events in groups.items():
+        traces = [row.get('damageTrace') or {} for row in events]
+        shown = [trace.get('displayedInputs') or {} for trace in traces]
+        if use_attack_begin:
+            begin = [d.get('inputAtAttackBegin') or {} for d in shown]
+            if any((d.get('attackLink') or {}).get('exactRuleIdentity') is not True or b.get('damageKnown') is not True
+                   or not isinstance(b.get('damageComponents'), list) for d, b in zip(shown, begin)):
+                counts['noExactAttackBeginDamage'] += 1
+                continue
+            traces = [dict(t, previewId='attack-begin:' + str(roll_id),
+                           previewRowIndex=d['attackLink'].get('weaponOrdinal')) for t, d in zip(traces, shown)]
+            shown = [dict(b, inputSignature=b.get('signature')) for b in begin]
+        elif any(trace.get('previewComparisonStatus') != 'ComparedPartialModel'
+                 or display.get('rowAssociation') != 'ComparableRow'
+                 or (display.get('attackLink') or {}).get('exactRuleIdentity') is not True
+                 for trace, display in zip(traces, shown)):
+            counts['noExactComparableRow'] += 1
+            continue
+        if not all((actor, target, weapon)) or any(
+                tuple(entity_identity(display.get(field)) for field in ('actorId', 'targetId', 'weaponId'))
+                != (actor, target, weapon) for display in shown):
+            counts['differentOrUnavailableAttackIdentity'] += 1
+            continue
+        references = {(trace.get('previewId'), trace.get('previewRowIndex'), display.get('inputSignature'))
+                      for trace, display in zip(traces, shown)}
+        preview, index, _ = next(iter(references))
+        if len(references) != 1 or not preview or type(index) is not int:
+            counts['inconsistentOrUnavailablePreviewRow'] += 1
+            continue
+        if any(trace.get('componentsTruncated') is not False or not trace.get('components') for trace in traces):
+            counts['componentTraceIncomplete'] += 1
+            continue
+        counts['comparedRollGroups'] += 1
+        if len(events) > 1:
+            counts['multiPacketRollGroups'] += 1
+        packets_by_source = {}
+        for packet, trace in enumerate(traces):
+            for part in trace['components']:
+                source = source_identity(part.get('sourceFact') or {})
+                if all(source):
+                    packets_by_source.setdefault(source, {}).setdefault(packet, []).append(part)
+
+        def record(status, blueprint, expected, matched, observed_only_source=False):
+            counts[status] += 1
+            destination = observed_only if observed_only_source else examples
+            if len(destination) >= 20:
+                return
+            example = {'sessionId': session, 'rollEventId': roll_id,
+                'recordSequences': [row.get('recordSequence') for row in events],
+                'previewId': preview, 'previewRowIndex': index, 'sourceBlueprintId': blueprint, 'status': status,
+                'previewBaseDice': expected, 'observedBaseDice': [p.get('diceBase') for p in matched]}
+            if observed_only_source:
+                fields = ('kind', 'diceModified', 'valueWithoutReduction', 'reduction', 'finalValue')
+                example['observedComponents'] = [{field: part.get(field) for field in fields} for part in matched]
+            destination.append(example)
+
+        recorded_branches = observed_weapon_hit_branches(rolls.get((session, roll_id), {}), traces)
+        if len(recorded_branches) > 1:
+            counts['weaponHitBranchConflict'] += 1
+            continue
+        actual_branch = next(iter(recorded_branches), None)
+        opening_states = {trace.get('weaponOpeningAttack') for trace in traces
+                          if type(trace.get('weaponOpeningAttack')) is bool}
+        if len(opening_states) > 1:
+            counts['openingAttackStateConflict'] += 1
+            continue
+        opening_attack = next(iter(opening_states), None)
+        display = shown[0]
+        preview_parts = {}
+        traced_preview_sources = False
+        for component in display.get('damageComponents') or []:
+            source = source_identity(component.get('sourceFact') or {})
+            if not all(source):
+                continue
+            traced_preview_sources = True
+            if (component.get('hitCycleThreshold') or 0) > 0 and source not in packets_by_source:
+                counts['hitCycleSourceNotObservedOrNotDue'] += 1
+                continue
+            if component.get('firstHitOnly') is True and opening_attack is not True and source not in packets_by_source:
+                counts['firstHitSourceNotObservedOrAlreadySpent'] += 1
+                continue
+            if component.get('openingAttackOnly') is True and opening_attack is not True:
+                counts['openingAttackUnavailable' if opening_attack is None else 'sourceInactiveAfterOpeningAttack'] += 1
+                continue
+            gate = component.get('weaponBranch', 'AnyHit')
+            if gate != 'AnyHit':
+                if actual_branch is None or gate not in ('NormalHit', 'CriticalHit'):
+                    counts['weaponHitBranchUnavailable'] += 1
+                    continue
+                if gate != actual_branch:
+                    counts['perHitSourceInactiveOnObservedBranch'] += 1
+                    continue
+            preview_parts.setdefault(source, []).append(component)
+        for (blueprint, instance), components in preview_parts.items():
+            packets = packets_by_source.get((blueprint, instance), {})
+            if len(components) != 1 or not packets or any(len(parts) != 1 for parts in packets.values()):
+                counts['perHitSourceMissingOrAmbiguousInRoll'] += 1
+                continue
+            model = components[0]
+            formula = f"{model['rolls']}d{model['sides']}" if type(model.get('rolls')) is int and type(model.get('sides')) is int else None
+            matched = [parts[0] for parts in packets.values()]
+            if formula is None or not all(isinstance(part.get('diceBase'), str) and part['diceBase'] for part in matched):
+                counts['perHitBaseDiceUnavailable'] += 1
+                continue
+            identical = all(part['diceBase'].lower() == formula and part.get('kind') == model.get('kind') for part in matched)
+            record('perHitSourceAndBaseDiceMatch' if identical else 'perHitBaseDiceReview', blueprint, formula, matched)
+        mark = display.get('firstHitMark') or {}
+        blueprint, _ = source_identity({'id': mark.get('damageSourceBlueprintId')})
+        if all(isinstance(d.get('damageComponents'), list) and d.get('damageKnown') is True for d in shown):
+            # Include conditional sources even if inactive in this branch. Do not
+            # count a changed instance of a known blueprint as a missing effect.
+            modeled_blueprints = {
+                source_identity(component.get('sourceFact') or {})[0]
+                for displayed in shown for component in displayed['damageComponents']
+            }
+            modeled_blueprints.add(blueprint)
+            for (observed_blueprint, _), packets in packets_by_source.items():
+                if observed_blueprint in modeled_blueprints:
+                    continue
+                matched = [part for parts in packets.values() for part in parts]
+                record('observedSourceMissingFromRetainedPreview', observed_blueprint, None, matched,
+                       observed_only_source=True)
+        if blueprint and mark.get('rowMeanIncludesDamage') is False:
+            matched = [part for trace in traces for part in trace['components']
+                       if source_identity(part.get('sourceFact') or {})[0] == blueprint]
+            if len(matched) > 1:
+                record('firstHitMarkMultiplicityReview', blueprint, None, matched)
+            elif (len(matched) == 1 and type(mark.get('dice')) is int and type(mark.get('sides')) is int
+                  and isinstance(matched[0].get('diceBase'), str) and matched[0]['diceBase']):
+                formula = f"{mark['dice']}d{mark['sides']}"
+                identical = matched[0]['diceBase'].lower() == formula and matched[0].get('kind') == mark.get('kind')
+                record('firstHitMarkSourceAndBaseDiceMatch' if identical else 'firstHitMarkBaseDiceReview', blueprint, formula, matched)
+            else:
+                counts['firstHitMarkNotObservedInRetainedRoll'] += 1
+        if not traced_preview_sources and not blueprint:
+            counts['noTracedPreviewSources'] += 1
+    return {'counts': dict(counts), 'examples': examples, 'observedOnlyExamples': observed_only,
+            'scope': (('Attack-start model; changes during attack callbacks may alter damage. '
+                       if use_attack_begin else 'Retained displayed model. ') +
+                      'Exact retained rolls grouped by attacker, target and weapon. Matches cover source and base dice/kind. '
+                      'Observed-only sources are review candidates; they can represent triggered effects or missing source metadata. '
+                      'Unseen or rate-limited packets remain unknown.')}
 
 
 def raw_evidence_coverage(rows):
@@ -430,13 +701,99 @@ def health_projection_review(rows):
             'warning': 'Counts are per retained record, not unique casts/attacks. Bounds only; a valid record is not proof of prediction accuracy. Whole-sequence HP loss must not be compared to one hit. Final HP alone does not reveal absorbed temporary HP or intervening effects.'}
 
 
+def weapon_health_event_review(rows):
+    counts, examples, seen = Counter(), [], set()
+    for row in rows:
+        if row.get('kind') != 'damage-observation' or row.get('hasWeaponAttack') is not True:
+            continue
+        key = (row.get('sessionId'), row.get('eventId'))
+        if not all(key) or key in seen:
+            continue
+        seen.add(key)
+        trace = row.get('damageTrace') or {}
+        before, after = trace.get('healthAtBegin'), trace.get('healthAtCompletion')
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            counts['unpairedHealth'] += 1
+            continue
+        if (before.get('sameTarget') is not True or before.get('otherDamageRuleBegan') is not False
+                or trace.get('redirectedDamage') != 0 or trace.get('minimumHPAfterDamage') is not None):
+            counts['complexEvent'] += 1
+            continue
+        fields = ('currentHp', 'maximumHp', 'temporaryHp')
+        hp, max_hp, temp = (before.get(field) for field in fields)
+        hp_after, max_after, temp_after = (after.get(field) for field in fields)
+        damage = row.get('reportedDamage')
+        if (not all(type(value) is int and value >= 0 for value in (hp, max_hp, temp, hp_after, max_after, temp_after, damage))
+                or max_hp == 0 or max_hp != max_after or hp > max_hp or hp_after > max_after):
+            counts['healthChangedOrUnavailable'] += 1
+            continue
+        expected_temp = min(temp, damage)
+        expected_body = min(hp, damage - expected_temp)
+        observed_temp, observed_body = temp - temp_after, hp - hp_after
+        counts['checkedHealthPairs'] += 1
+        if (expected_temp, expected_body) == (observed_temp, observed_body):
+            counts['healthLossMatchesDamageResult'] += 1
+            continue
+        counts['healthLossReview'] += 1
+        if len(examples) < 20:
+            examples.append({'sessionId': key[0], 'eventId': key[1], 'recordSequence': row.get('recordSequence'),
+                             'reportedDamage': damage, 'observedTemporaryLoss': observed_temp,
+                             'observedBodyLoss': observed_body, 'expectedTemporaryLossFromResult': expected_temp,
+                             'expectedBodyLossFromResult': expected_body})
+    return {'counts': dict(counts), 'examples': examples,
+            'scope': ('Before/after health versus the actual damage event result, bounded by available health. '
+                      'Other effects within rule callbacks can change health. This does not test expected damage or hit probability.')}
+
+
 def performance_review(rows):
     records = [r for r in rows if r.get('kind') == 'performance-window' and isinstance(r.get('performance'), dict)]
     windows = [r['performance'] for r in records]
-    stages = {}
+    stages, activity_groups, frame_groups = {}, {}, {}
+    work_types = {'None', 'Weapon', 'Spell', 'WeaponAndSpell'}
+    weapon_stages = {'weapon-first-target', 'weapon-refresh'}
+    spell_stages = {'spell-first-target', 'spell-refresh', 'spell-target'}
     for record in records:
         window = record['performance']
-        for metric in window.get('stages') or []:
+        metrics = [metric for metric in window.get('stages') or [] if isinstance(metric, dict)]
+        called = {metric['stage'] for metric in metrics if isinstance(metric.get('stage'), str)
+                  and type(metric.get('calls')) is int and metric['calls'] > 0}
+        weapon, spell = bool(called & weapon_stages), bool(called & spell_stages)
+        activity = 'WeaponAndSpell' if weapon and spell else 'Weapon' if weapon else 'Spell' if spell else 'NoTargetPreviewStage'
+        source_trace = (window.get('settings') or {}).get('traceCombatSources')
+        if type(source_trace) is not bool:
+            source_trace = None
+        mvid = (record.get('runtime') or {}).get('modAssemblyMvid')
+        for sample in window.get('framesByPreviewWork') or []:
+            if not isinstance(sample, dict) or sample.get('work') not in work_types:
+                continue
+            frames, slow, very_slow = (sample.get(field) for field in ('frames', 'over33ms', 'over100ms'))
+            if not all(type(x) is int for x in (frames, slow, very_slow)) or not 0 <= very_slow <= slow <= frames or frames == 0:
+                continue
+            seconds, maximum = sample.get('frameSeconds'), sample.get('maximumFrameMs')
+            if not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in (seconds, maximum)):
+                continue
+            work = sample['work']
+            frame_group = frame_groups.setdefault((mvid, source_trace, work), {
+                'modAssemblyMvid': mvid, 'traceCombatSources': source_trace, 'previewWork': work,
+                'windows': 0, 'frames': 0, 'slowFramesOver33ms': 0, 'slowFramesOver100ms': 0,
+                'frameSeconds': 0.0, 'maximumFrameMs': 0.0})
+            frame_group['windows'] += 1
+            frame_group['frames'] += frames
+            frame_group['slowFramesOver33ms'] += slow
+            frame_group['slowFramesOver100ms'] += very_slow
+            frame_group['frameSeconds'] += seconds
+            frame_group['maximumFrameMs'] = max(frame_group['maximumFrameMs'], maximum)
+        key = (mvid, activity, source_trace)
+        group = activity_groups.setdefault(key, {
+            'modAssemblyMvid': key[0], 'targetPreviewActivity': activity, 'traceCombatSources': source_trace,
+            'windows': 0, 'frames': 0, 'slowFramesOver33ms': 0, 'slowFramesOver100ms': 0,
+            'targetPreviewStages': {}})
+        group['windows'] += 1
+        for output, field in (('frames', 'frames'), ('slowFramesOver33ms', 'over33ms'), ('slowFramesOver100ms', 'over100ms')):
+            value = window.get(field)
+            if type(value) is int and value >= 0:
+                group[output] += value
+        for metric in metrics:
             if not isinstance(metric, dict) or not isinstance(metric.get('stage'), str):
                 continue
             stage = stages.setdefault(metric['stage'], {'stage': metric['stage'], 'calls': 0, 'maximumMs': 0, 'over4ms': 0, 'over16ms': 0})
@@ -448,11 +805,34 @@ def performance_review(rows):
             if type(maximum) in (int, float) and math.isfinite(maximum) and maximum >= stage['maximumMs']:
                 stage.update({'maximumMs': maximum, 'maximumFrame': metric.get('maximumFrame'), 'sessionId': record.get('sessionId'), 'gc0AtMaximum': metric.get('gc0AtMaximum'),
                               'allocatedMaximumBytes': metric.get('allocatedMaximumBytes')})
+            if metric['stage'] in weapon_stages | spell_stages | {'weapon-model-build', 'weapon-additional-damage'}:
+                split = group['targetPreviewStages'].setdefault(metric['stage'],
+                    {'calls': 0, 'over16ms': 0, 'maximumMs': None})
+                for field in ('calls', 'over16ms'):
+                    value = metric.get(field)
+                    if type(value) is int and value >= 0:
+                        split[field] += value
+                if (type(maximum) in (int, float) and math.isfinite(maximum) and maximum >= 0
+                        and (split['maximumMs'] is None or maximum > split['maximumMs'])):
+                    split['maximumMs'] = maximum
     return {'windows': len(windows), 'frames': sum(w.get('frames', 0) for w in windows),
             'slowFramesOver33ms': sum(w.get('over33ms', 0) for w in windows),
             'slowFramesOver100ms': sum(w.get('over100ms', 0) for w in windows),
+            'maximumFileQueueDropped': max((w['fileQueueDropped'] for w in windows
+                                            if type(w.get('fileQueueDropped')) is int and w['fileQueueDropped'] >= 0),
+                                           default=None),
             'stagesByMaximumMs': sorted(stages.values(), key=lambda m: m['maximumMs'], reverse=True)[:30],
             'manualScenarioWindows': sum((w.get('settings') or {}).get('manualScenario') is True for w in windows),
+            'windowsByPreviewActivity': list(activity_groups.values()),
+            'framesByPreviewWork': [{
+                **group, 'averageFps': group['frames'] / group['frameSeconds'],
+                'fractionOver33ms': group['slowFramesOver33ms'] / group['frames'],
+                'fractionOver100ms': group['slowFramesOver100ms'] / group['frames'],
+            } for group in frame_groups.values()],
+            'frameWorkScope': ('Each duration follows one observed frame, classified by weapon/spell target calculations. '
+                               'No target calculation can still include panel drawing, logging and other mod/game work. '
+                               'Old windows have no per-frame classification. Groups do not establish causation.'),
+            'activityScope': 'Classification uses measured target preview calls. Frame counts include every frame in each window and do not attribute delays to those calls.',
             'warning': 'No windows means performance is unmeasured. All-game frame times include engine/other mods; nested stages overlap and must not be summed. Frame numbers are local to each session.'}
 
 
@@ -482,6 +862,145 @@ def retained_input_review(rows):
             'warning': 'Exact input values, not sampled hit rates. A retained previous row or changed conditions do not certify that the actual attack used the displayed conditions. Equal values alone do not validate all roll semantics.'}
 
 
+def penetration_review(rows):
+    counts = {}
+    examples = []
+    for row in rows:
+        detail = row.get('details') or {}
+        if row.get('kind') != 'spell-observation' or detail.get('checkKind') != 'sr':
+            continue
+        frozen = detail.get('frozenDisplayedInputs') or {}
+        checks = [c for c in frozen.get('checks', []) if c.get('kind') == 'sr']
+        actual = detail.get('actualPenetrationBonuses')
+        skill = detail.get('skillReplacement')
+        if detail.get('castResistanceCandidate') is True:
+            status = 'CastResistanceCandidate'
+        elif detail.get('association') != 'TrackedInputsMatchAtFirstRule':
+            status = 'InputsChangedOrUnlinked'
+        elif len(checks) != 1 or checks[0].get('status') != 'Estimated':
+            status = 'NoNumericPrediction'
+        elif detail.get('hasResistanceRoll') is False:
+            status = 'ResistanceRollNotRequired'
+        elif isinstance(skill, dict) or checks[0].get('source') == 'ReadOnlySkillResistance':
+            if (checks[0].get('source') != 'ReadOnlySkillResistance' or not isinstance(skill, dict)
+                    or detail.get('simulationProvenance') not in ('SkillD20-not-fake', 'SkillTake10')
+                    or detail.get('ignoreSR') or detail.get('targetImmune') or not isinstance(actual, dict)
+                    or 'penetrationSources' not in frozen):
+                status = 'InsufficientEvidence'
+            else:
+                expected = (checks[0].get('type'), checks[0].get('bonus'), checks[0].get('threshold'),
+                            frozen.get('knownPenetrationBonus'))
+                observed = (skill.get('stat'), skill.get('bonus'), skill.get('dc'), actual.get('total'))
+                if not all(isinstance(values[0], str) and all(type(n) is int for n in values[1:])
+                           for values in (expected, observed)):
+                    status = 'InsufficientEvidence'
+                elif expected == observed:
+                    status = 'TrackedSkillTotalsMatch'
+                else:
+                    status = 'TrackedSkillTotalsDiffer'
+                    if len(examples) < 20:
+                        examples.append({'sessionId': row.get('sessionId'), 'recordSequence': row.get('recordSequence'),
+                                         'expected': expected, 'observed': observed, 'check': 'skill'})
+        elif (detail.get('simulationProvenance') != 'D20-not-fake' or detail.get('ignoreSR')
+              or detail.get('targetImmune') or not isinstance(actual, dict)
+              or 'penetrationSources' not in frozen):
+            status = 'InsufficientEvidence'
+        else:
+            expected = (checks[0].get('bonus'), checks[0].get('threshold'), frozen.get('knownPenetrationBonus'))
+            observed = (detail.get('penetration'), detail.get('sr'), actual.get('total'))
+            if not all(type(n) is int for n in expected + observed):
+                status = 'InsufficientEvidence'
+            else:
+                status = 'TrackedTotalsMatch' if expected == observed else 'TrackedTotalsDiffer'
+                if status == 'TrackedTotalsDiffer' and len(examples) < 20:
+                    examples.append({'sessionId': row.get('sessionId'), 'recordSequence': row.get('recordSequence'),
+                                     'expected': expected, 'observed': observed})
+        counts[status] = counts.get(status, 0) + 1
+    return {'counts': counts, 'differences': examples}
+
+
+def attack_begin_modifier_sources(collection):
+    return [{key: value for key, value in {
+        'value': entry.get('value'),
+        'descriptor': entry.get('descriptor'),
+        'label': (entry.get('source') or {}).get('label'),
+        'blueprintId': (entry.get('source') or {}).get('blueprintId'),
+        'component': entry.get('sourceComponent'),
+    }.items() if value is not None} for entry in (collection or {}).get('entries') or []]
+
+
+def attack_begin_review(rows):
+    rolls = {}
+    for row in rows:
+        if (row.get('kind') in ('observation', 'unassociated-observation')
+                and row.get('sessionId') and row.get('eventId')):
+            rolls.setdefault((row['sessionId'], row['eventId']), []).append(row)
+    counts, differences = Counter(), []
+    for row in rows:
+        if row.get('kind') != 'beta-comparison':
+            continue
+        shown = row.get('displayedInputs') or {}
+        link = shown.get('attackLink') or {}
+        begin = shown.get('inputAtAttackBegin') or {}
+        matches = rolls.get((row.get('sessionId'), row.get('rollEventId')), [])
+        if (link.get('exactRuleIdentity') is not True or len(matches) != 1
+                or not all(begin.get(k) for k in ('actorId', 'targetId', 'weaponId', 'turnId'))):
+            counts['MissingExactEvidence'] += 1
+            continue
+        roll = matches[0]
+        penalty = link.get('attackPenalty')
+        duration = row.get('attackDurationMs')
+        if (roll.get('rolled') is not True or roll.get('isFake') is not False
+                or roll.get('hasWeaponAttack') is not True or type(duration) is not int or not 0 <= duration <= 10000
+                or any(str(roll.get(k) or '').split(':', 1)[0] != begin.get(field)
+                       for k, field in (('attacker', 'actorId'), ('target', 'targetId'), ('weapon', 'weaponId')))
+                or roll.get('turn') != begin['turnId'] or roll.get('fullAttack') != begin.get('fullAttack')
+                or type(penalty) is not int or penalty != roll.get('penalty')
+                or not all(type(v) is int for v in (begin.get('baseAb'), begin.get('ac'), roll.get('ab'), roll.get('ac')))):
+            counts['IncompatibleRollEvidence'] += 1
+            continue
+        delta_ab = roll['ab'] - (begin['baseAb'] - penalty)
+        delta_ac = roll['ac'] - begin['ac']
+        counts['Compared'] += 1
+        counts['ABMatch' if delta_ab == 0 else 'ABDifferent'] += 1
+        counts['ACMatch' if delta_ac == 0 else 'ACDifferent'] += 1
+        if (delta_ab or delta_ac) and len(differences) < 20:
+            example = {'sessionId': row['sessionId'], 'recordSequence': row.get('recordSequence'),
+                       'abDelta': delta_ab, 'acDelta': delta_ac, 'displayedStatus': row.get('status')}
+            raw = roll.get('rawInputs') or {}
+            example['attack'] = {key: roll.get(key) for key in ('attacker', 'target', 'weapon')}
+            if delta_ab:
+                example['attackSourceAtBegin'] = begin.get('source')
+                example['attackPenalty'] = penalty
+                example['attackBonusAtBegin'] = begin['baseAb'] - penalty
+                example['attackBonusAtRoll'] = roll['ab']
+                example['weaponEnhancementAtRoll'] = raw.get('weaponEnhancement')
+                example['weaponExtraEnhancementSources'] = attack_begin_modifier_sources(raw.get('weaponExtraEnhancementModifiers'))
+                example['attackStatModifiersAtRoll'] = attack_begin_modifier_sources(
+                    (raw.get('baseAttackRule') or {}).get('statModifiersAtTheMoment'))
+                example['attackRuleBonusesAtRoll'] = attack_begin_modifier_sources(
+                    (raw.get('baseAttackRule') or {}).get('ruleBonuses'))
+            if delta_ac:
+                before = begin.get('targetArmorAtBegin') or {}
+                after = raw.get('targetArmorAtCompletion') or {}
+                armor = raw.get('armorClassRule') or {}
+                fields_at_roll = armor.get('scalarFields') or {}
+                example['armorAtBegin'] = begin['ac']
+                example['armorAtRoll'] = roll['ac']
+                example['flatFootedAtRoll'] = fields_at_roll.get('RuleCalculateAC.<IsTargetFlatFooted>k__BackingField')
+                example['armorRuleBonuses'] = attack_begin_modifier_sources(armor.get('ruleBonuses'))
+                example['armorStatModifiersAtRoll'] = attack_begin_modifier_sources(armor.get('statModifiersAtTheMoment'))
+                fields = ('normal', 'touch', 'flatFooted', 'flatFootedTouch', 'prone', 'gettingUp', 'helpless',
+                          'canActInCombat', 'remembersAttacker', 'stunned', 'loseDexterityToAC')
+                example['armorStateChanges'] = {
+                    key: {'begin': before[key], 'completion': after[key]}
+                    for key in fields if key in before and key in after and before[key] != after[key]
+                }
+            differences.append(example)
+    return {'counts': dict(counts), 'differences': differences,
+            'scope': 'Frozen attack-start model versus real roll. Displayed preview validation is reported separately.'}
+
+
 def attack_association_review(rows):
     counts, statuses, examples = Counter(), Counter(), []
     for row in rows:
@@ -491,10 +1010,19 @@ def attack_association_review(rows):
         link = shown.get('attackLink') or {}
         counts['comparisonRecords'] += 1
         statuses[link.get('status') or 'LegacyOrLinkUnavailable'] += 1
+        for field in ('ruleObjectMatched', 'planSlotMatched', 'planWeaponMatched', 'planPenaltyMatched'):
+            if field in link:
+                counts[field + {True: 'Yes', False: 'No', None: 'Unavailable'}.get(link[field], 'Unavailable')] += 1
         if link.get('exactRuleIdentity') is True:
             counts['exactRowIdentity'] += 1
             if row.get('status') == 'InputsChanged':
                 counts['exactRowButInputsChanged'] += 1
+            elif row.get('status') == 'ComparedPartialModel' and shown.get('rowAssociation') == 'ComparableRow':
+                fields = row.get('comparedFields') or []
+                for stat in ('AB', 'AC'):
+                    delta = row.get(stat.lower() + 'Delta')
+                    if stat in fields and type(delta) is int:
+                        counts['exact' + stat + ('Match' if delta == 0 else 'Difference')] += 1
         if isinstance(shown.get('inputAtAttackBegin'), dict):
             counts['frozenBeginInputs'] += 1
         if len(examples) < 20 and (not link.get('exactRuleIdentity') or row.get('status') != 'ComparedPartialModel'):
@@ -503,6 +1031,56 @@ def attack_association_review(rows):
                 'inputChanges': row.get('inputChanges') or []})
     return {'counts': dict(counts), 'linkStatuses': dict(statuses), 'examples': examples,
             'warning': 'Exact rule identity certifies row association only. Changed conditions still invalidate numerical accuracy comparisons.'}
+
+
+def attack_command_ordinal_review(rows):
+    commands = {}
+    for row in rows:
+        if row.get('kind') != 'beta-comparison':
+            continue
+        link = (row.get('displayedInputs') or {}).get('attackLink') or {}
+        key = (row.get('sessionId'), row.get('attacker'), row.get('turn'), link.get('commandId'))
+        index = link.get('planIndex')
+        weapon, roll = row.get('weapon'), row.get('rollEventId')
+        if (not all(key) or not weapon or not roll or type(index) is not int or index < 0
+                or index != link.get('globalAttackIndex') or index != row.get('attackIndex')):
+            continue
+        signature = (roll, weapon, link.get('weaponOrdinal'), link.get('exactRuleIdentity'))
+        commands.setdefault(key, {}).setdefault(index, {}).setdefault(signature, (row, link))
+
+    counts, examples = Counter(), []
+    for entries in commands.values():
+        by_weapon = Counter()
+        counts['commandsWithIndexedRows'] += 1
+        for prefix_index, (index, entries_at_index) in enumerate(sorted(entries.items())):
+            if len(entries_at_index) != 1:
+                counts['excludedAmbiguousCommandPrefix'] += 1
+                break
+            if index != prefix_index:
+                counts['excludedIncompleteCommandPrefix'] += 1
+                break
+            row, link = next(iter(entries_at_index.values()))
+            weapon = row['weapon']
+            expected = by_weapon[weapon]
+            by_weapon[weapon] += 1
+            ordinal = link.get('weaponOrdinal')
+            if type(ordinal) is not int or ordinal < 0:
+                counts['ordinalUnavailable'] += 1
+                continue
+            exact = link.get('exactRuleIdentity') is True
+            counts['checkedRows'] += 1
+            if ordinal == expected:
+                counts['ordinalMatch'] += 1
+                continue
+            status = 'exactLinkOrdinalDifference' if exact else 'rejectedLinkOrdinalDifference'
+            counts[status] += 1
+            if len(examples) < 20:
+                examples.append({'sessionId': row['sessionId'], 'recordSequence': row.get('recordSequence'),
+                                 'commandId': link['commandId'], 'status': status, 'planIndex': index,
+                                 'weaponOrdinal': ordinal, 'observedPrefixWeaponOrdinal': expected})
+    return {'counts': dict(counts), 'examples': examples,
+            'scope': 'Only a contiguous observed command prefix from index zero, using the actual weapon per attack. '
+                     'A rejected link can contain a default ordinal. Prefix checks do not certify equal combat inputs.'}
 
 
 def independent_reference_review(rows):
@@ -523,6 +1101,30 @@ def independent_reference_review(rows):
                 counts['probabilityEquivalenceNotVerified'] += 1
     return {'counts': dict(counts), 'authority': 'ReferenceOnly',
             'warning': 'HCO is an independent implementation, not ground truth. Persistent/favorable/reroll and multi-save probabilities must be verified against completed game inputs or independent enumeration, not forced to match HCO. Raw differences remain evidence only.'}
+
+
+def staged_spell_review(rows):
+    compared = missing = different = 0
+    examples = []
+    for row in rows:
+        meta = row.get('spellMetadata') or {}
+        outcome = meta.get('stagedOutcome') or {}
+        if outcome.get('model') != 'two-saves-kill-on-second-failure':
+            continue
+        values = [outcome.get(k) for k in ('srPass', 'firstSaveFailure', 'secondSaveFailureIfReached', 'instantDeath')]
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in values):
+            missing += 1
+            continue
+        sr, first, second, shown = values
+        expected = sr * first * second
+        compared += 1
+        if any(not 0 <= v <= 1 for v in values) or not math.isclose(expected, shown, rel_tol=1e-9, abs_tol=1e-12):
+            different += 1
+            if len(examples) < 20:
+                examples.append({'sessionId': row.get('sessionId'), 'recordSequence': row.get('recordSequence'),
+                                 'expected': expected, 'shown': shown, 'levelInputs': meta.get('selectedSpellLevelInputs')})
+    return {'compared': compared, 'missingInputs': missing, 'differences': different, 'examples': examples,
+            'scope': 'Arithmetic of displayed conditional probabilities only; actual DC, SR and metamagic require game evidence.'}
 
 
 def summarize(rows):
@@ -585,8 +1187,16 @@ def summarize(rows):
         'rawEvidenceCoverage': raw_evidence_coverage(rows),
         'retainedInputReview': retained_input_review(rows),
         'attackAssociationReview': attack_association_review(rows),
+        'attackCommandOrdinalReview': attack_command_ordinal_review(rows),
+        'weaponDamageSourceReview': weapon_damage_source_review(rows),
+        'attackBeginDamageSourceReview': weapon_damage_source_review(rows, use_attack_begin=True),
+        'weaponPrimaryBonusReview': weapon_primary_bonus_review(rows),
+        'attackBeginReview': attack_begin_review(rows),
+        'penetrationReview': penetration_review(rows),
+        'stagedSpellReview': staged_spell_review(spell_previews),
         'independentReferenceReview': independent_reference_review(rows),
         'healthProjectionReview': health_projection_review(rows),
+        'weaponHealthEventReview': weapon_health_event_review(rows),
         'performanceReview': performance_review(rows),
         'parameterComparisonReview': parameter_comparison_review(spell_previews),
         'secondaryTargetPreviewSamples': sum(((row.get('spellMetadata') or {}).get('secondaryTargetEffects') or {}).get('status')
@@ -628,7 +1238,7 @@ def summarize(rows):
     }
 
 
-def version_assessment(latest_session, expected_version):
+def version_assessment(latest_session, expected_version, expected_mvid=None):
     import re
     def normalized(value):
         if not isinstance(value, str) or not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?', value):
@@ -640,21 +1250,41 @@ def version_assessment(latest_session, expected_version):
     runtimes = (latest_session or {}).get('runtimeMetadata') or []
     versions = [runtime.get('modVersion') for runtime in runtimes]
     consistent = (latest_session or {}).get('runtimeMetadataConsistent') is True
-    matched = consistent and len(versions) == 1 and normalized(versions[0]) == expected
-    return {'expectedVersion': expected_version, 'latestRuntimeVersions': versions,
-            'status': 'RuntimeVersionMatched' if matched else 'RuntimeVersionUnverifiedOrDifferent',
-            'canReviewRequestedRuntime': matched,
-            'warning': 'Version match only establishes logged runtime identity. Feature absence or zero differences without comparable events does not establish correctness or FPS improvement.'}
+    version_matched = consistent and len(versions) == 1 and normalized(versions[0]) == expected
+    result = {'expectedVersion': expected_version, 'latestRuntimeVersions': versions,
+              'status': 'RuntimeVersionMatched' if version_matched else 'RuntimeVersionUnverifiedOrDifferent',
+              'canReviewRequestedRuntime': version_matched,
+              'warning': 'Runtime identity does not establish correctness or FPS improvement without comparable observations.'}
+    if expected_mvid is not None:
+        from uuid import UUID
+
+        def assembly_id(value):
+            try:
+                return UUID(value) if isinstance(value, str) else None
+            except ValueError:
+                return None
+
+        expected_id = assembly_id(expected_mvid)
+        if expected_id is None:
+            raise ValueError('Expected MVID must be a UUID')
+        mvids = [runtime.get('modAssemblyMvid') for runtime in runtimes]
+        matched = version_matched and assembly_id(mvids[0]) == expected_id
+        result.update(expectedMvid=str(expected_id), latestRuntimeMvids=mvids, canReviewRequestedRuntime=matched)
+        if version_matched and not matched:
+            result['status'] = 'RuntimeAssemblyUnverifiedOrDifferent'
+        elif matched:
+            result['status'] = 'RuntimeAssemblyMatched'
+    return result
 
 
-def summarize_file(rows, expected_version=None):
+def summarize_file(rows, expected_version=None, expected_mvid=None):
     # A game restart appends to the existing file. Report each identified session
     # separately so legacy failures are not attributed to the latest mod build.
     groups = {}
     for row in rows:
         groups.setdefault(row.get('sessionId'), []).append(row)
     sessions = []
-    runtime_keys = ('modVersion', 'gameVersion', 'gameAssemblyMvid', 'ummVersion', 'harmonyVersion', 'tttAssemblyDetected')
+    runtime_keys = ('modVersion', 'modAssemblyMvid', 'gameVersion', 'gameAssemblyMvid', 'ummVersion', 'harmonyVersion', 'tttAssemblyDetected')
     for session_id, group in groups.items():
         variants = {}
         for row in group:
@@ -675,13 +1305,50 @@ def summarize_file(rows, expected_version=None):
     latest = next((s for s in sessions if s['sessionId'] == latest_id), None) if latest_id else None
     result = {**summarize(rows), 'sessions': sessions, 'latestIdentifiedSession': latest}
     if expected_version is not None:
-        result['versionAssessment'] = version_assessment(latest, expected_version)
+        result['versionAssessment'] = version_assessment(latest, expected_version, expected_mvid)
     return result
+
+
+def runtime_evidence(report):
+    assessment = report['versionAssessment']
+    evidence = {'runtime': assessment, 'latestSessionId': (report['latestIdentifiedSession'] or {}).get('sessionId'),
+                'sessions': []}
+    if not assessment['canReviewRequestedRuntime']:
+        return evidence
+    for session in report['sessions']:
+        if not session['sessionId'] or not version_assessment(
+                session, assessment['expectedVersion'], assessment['expectedMvid'])['canReviewRequestedRuntime']:
+            continue
+        summary = session['summary']
+        evidence['sessions'].append({
+            'sessionId': session['sessionId'],
+            'recordSequenceContiguous': session['recordSequenceContiguous'],
+            'attackRows': summary['attackAssociationReview']['counts'],
+            'attackOrdinals': summary['attackCommandOrdinalReview']['counts'],
+            'damageSources': summary['weaponDamageSourceReview']['counts'],
+            'attackBeginDamageSources': summary['attackBeginDamageSourceReview']['counts'],
+            'weaponHealth': summary['weaponHealthEventReview']['counts'],
+            'performanceWindows': summary['performanceReview']['windows'],
+            'maximumFileQueueDropped': summary['performanceReview']['maximumFileQueueDropped'],
+            'framesByPreviewWork': summary['performanceReview']['framesByPreviewWork'],
+        })
+    return evidence
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path)
     parser.add_argument('--expected-version', help='Require this runtime identity when reviewing a release')
+    parser.add_argument('--expected-mvid', help='Also require the expected DLL module identity in the latest session')
+    parser.add_argument('--require-runtime', action='store_true', help='Exit with status 1 if the expected runtime was not observed')
+    parser.add_argument('--runtime-evidence', action='store_true',
+                        help='Report attack rows, damage and frame evidence for the expected DLL only')
     args = parser.parse_args()
-    print(json.dumps(summarize_file(read_rows(args.input), args.expected_version), ensure_ascii=False, indent=2))
+    if args.runtime_evidence and (not args.expected_version or not args.expected_mvid):
+        parser.error('--runtime-evidence requires --expected-version and --expected-mvid')
+    if (args.require_runtime or args.expected_mvid) and not args.expected_version:
+        parser.error('--require-runtime and --expected-mvid require --expected-version')
+    report = summarize_file(read_rows(args.input), args.expected_version, args.expected_mvid)
+    print(json.dumps(runtime_evidence(report) if args.runtime_evidence else report, ensure_ascii=False, indent=2))
+    if args.require_runtime and not report['versionAssessment']['canReviewRequestedRuntime']:
+        raise SystemExit(1)

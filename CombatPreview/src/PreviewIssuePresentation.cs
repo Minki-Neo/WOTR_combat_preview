@@ -26,6 +26,7 @@ namespace CombatPreview
                 : code.StartsWith("Rod") ? "메타매직 로드 조건 미확인"
                 : code.StartsWith("NegativeLevel") ? "음수 레벨 스택 미확인"
                 : code.Contains("SpellLevel") ? "주문 레벨 미확인"
+                : code == "SomePenetrationModifiersUnavailable" ? "주문 관통 보정 미확인"
                 : code.Contains("CasterLevel") ? "시전자 레벨/관통 보정 미확인"
                 : code.Contains("Inherited") || code.Contains("Context") ? "효과 출처의 주문 수치 미확인"
                 : code == "StateChanged" ? "상태 변경 후 주문 수치 재계산 대기"

@@ -1,73 +1,127 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
+using State = CombatPreview.D20RollLifecycle.State;
 
 namespace CombatPreview
 {
     internal static class D20SaveSequence
     {
+        // Native saving throws roll before resolving their stat, but the
+        // preliminary test still respects the natural 1 and natural 20 rules.
+        internal static bool InitialFailure(int die, int dc) => die != 20 && (die <= 1 || die < dc);
+        internal static bool Passes(int die, long extra, int bonus, int dc)
+            => die == 20 || die > 1 && (long)die + bonus + extra >= dc;
+
         internal sealed class Result
         { internal double FirstFailure, BothFailure; internal double? SecondFailureIfReached => FirstFailure > 0 ? (double?)(BothFailure / FirstFailure) : null; }
-        struct State { internal int Removed; internal bool Failed; internal double P; }
+
+        internal sealed class History
+        {
+            internal readonly Dictionary<string, D20RollLifecycle.FactSlot> Slots;
+            internal readonly Dictionary<int, double> Weights;
+            internal History(Dictionary<string, D20RollLifecycle.FactSlot> slots, Dictionary<int, double> weights)
+            { Slots = slots; Weights = weights; }
+        }
+
+        internal sealed class Branches
+        {
+            internal double Failure;
+            internal History Passed, Failed;
+        }
+
+        internal static Branches Split(D20RollModel model, int bonus, int dc, bool persistent, History incoming, ref int work)
+        {
+            var slots = D20RollLifecycle.ReadSlots(new[] { model }, incoming?.Slots);
+            if (slots == null) return null;
+            var states = incoming?.Weights ?? new Dictionary<int, double> { [0] = 1d };
+            var passed = new Dictionary<int, double>();
+            var failed = new Dictionary<int, double>();
+            foreach (var entry in states)
+            {
+                var outcomes = Save(model, bonus, dc, persistent, entry.Key, slots, ref work);
+                if (outcomes == null) return null;
+                foreach (var state in outcomes)
+                {
+                    if (state.P <= 0) continue;
+                    var row = state.Failed ? failed : passed;
+                    row.TryGetValue(state.Removed, out double previous);
+                    row[state.Removed] = previous + entry.Value * state.P;
+                }
+            }
+            double failure = failed.Values.Sum();
+            return new Branches { Failure = DamageMath.NormalizeProbability(failure),
+                Passed = Normalize(passed, passed.Values.Sum()), Failed = Normalize(failed, failure) };
+
+            History Normalize(Dictionary<int, double> weights, double total)
+                => total > 0 ? new History(slots, weights.ToDictionary(entry => entry.Key, entry => entry.Value / total)) : null;
+        }
+
         internal static Result Compute(D20RollModel first, int firstBonus, int firstDc, bool persistent,
             D20RollModel second = null, int secondBonus = 0, int secondDc = 0)
         {
-            var models = second == null ? new[] { first } : new[] { first, second };
-            if (models.Any(model => model == null || !model.Complete
-                || model.ConsumesEffect && (model.AfterRoll.Count > 0 || model.ReplaceOneWithMax))) return null;
-            var keys = models.SelectMany(model => model.Modifiers).Where(modifier => modifier.ConsumeWhenApplied || modifier.ConsumeOn20)
-                .Select(modifier => modifier.FactKey).Distinct().ToArray();
-            if (keys.Length > 12 || keys.Any(string.IsNullOrEmpty)) return null;
-            if (models.Any(model => model.ConsumesEffect && !model.Modifiers.Any(modifier => modifier.ConsumeWhenApplied || modifier.ConsumeOn20))) return null;
-            var slots = keys.Select((key, index) => (key, index)).ToDictionary(pair => pair.key, pair => pair.index);
-            var cache = new Dictionary<(int Stage, int Removed), State[]>();
-            int operations = 0;
-            State[] Save(int stage, int removed)
-            {
-                if (cache.TryGetValue((stage, removed), out var cached)) return cached;
-                var model = models[stage]; int bonus = stage == 0 ? firstBonus : secondBonus, dc = stage == 0 ? firstDc : secondDc;
-                var rollCache = new Dictionary<int, State[]>();
-                State[] Roll(int removedNow)
-                {
-                    if (rollCache.TryGetValue(removedNow, out var known)) return known;
-                    var modifiers = model.Modifiers.Where(modifier => modifier.FactKey == null
-                        || !slots.TryGetValue(modifier.FactKey, out int bit) || (removedNow & (1 << bit)) == 0).ToList();
-                    var outcomes = D20.Outcomes(modifiers, die => die != 20 && (die <= 1 || die < dc),
-                        model.AfterRoll, model.ReplaceOneWithMax, true);
-                    var states = outcomes.Select(outcome => {
-                        int next = removedNow;
-                        for (int i = 0; i < modifiers.Count; i++) if ((outcome.ConsumedMask & (1 << i)) != 0)
-                            next |= 1 << slots[modifiers[i].FactKey];
-                        return new State { Removed = next, P = outcome.P,
-                            Failed = !(outcome.Die == 20 || outcome.Die > 1 && (long)outcome.Die + bonus + outcome.Bonus >= dc) };
-                    }).ToArray();
-                    rollCache[removedNow] = states; return states;
-                }
-                var probabilities = new Dictionary<(int Removed, bool Failed), double>();
-                void Add(State value, double factor)
-                {
-                    if (++operations > 50000) return;
-                    var key = (value.Removed, value.Failed);
-                    probabilities.TryGetValue(key, out double old); probabilities[key] = old + value.P * factor;
-                }
-                foreach (var initial in Roll(removed))
-                    if (!persistent || initial.Failed) Add(initial, 1);
-                    else foreach (var repeated in Roll(initial.Removed)) Add(repeated, initial.P);
-                if (operations > 50000) return null;
-                var result = probabilities.Select(pair => new State { Removed = pair.Key.Removed, Failed = pair.Key.Failed, P = pair.Value }).ToArray();
-                cache[(stage, removed)] = result; return result;
-            }
-            var initial = Save(0, 0);
+            int work = 0;
+            var initial = Split(first, firstBonus, firstDc, persistent, null, ref work);
             if (initial == null) return null;
-            var answer = new Result { FirstFailure = initial.Where(state => state.Failed).Sum(state => state.P) };
-            if (second != null)
-                foreach (var state in initial.Where(state => state.Failed))
-                {
-                    var later = Save(1, state.Removed);
-                    if (later == null) return null;
-                    answer.BothFailure += state.P * later.Where(value => value.Failed).Sum(value => value.P);
-                }
+            var answer = new Result { FirstFailure = initial.Failure };
+            if (second != null && initial.Failed != null)
+            {
+                var later = Split(second, secondBonus, secondDc, persistent, initial.Failed, ref work);
+                if (later == null) return null;
+                answer.BothFailure = initial.Failure * later.Failure;
+            }
             return answer;
+        }
+
+        // The first failed save applies the effect and ends this series. Only
+        // successful saves can make another depleted state reachable.
+        internal static D20RollLifecycle.RepeatedCheck ReadRepeated(D20RollModel model, int bonus, int dc, bool persistent,
+            bool separateRollOwners = false)
+        {
+            if (model?.TracksSaveConsumption != true || model.Modifiers.Any(modifier => D20RollLifecycle.Consumes(modifier) && !modifier.SaveOnlySource
+                && !D20RollLifecycle.IsolatedInProjectile(modifier, D20CheckScope.Save, separateRollOwners)))
+                return null;
+            var slots = D20RollLifecycle.ReadSlots(new[] { model });
+            if (slots == null) return null;
+            int operations = 0;
+            return D20RollLifecycle.ReadRepeated(removed => Save(model, bonus, dc, persistent, removed, slots, ref operations),
+                stopOnFailure: true);
+        }
+
+        static State[] Save(D20RollModel model, int bonus, int dc, bool persistent,
+            int removed, Dictionary<string, D20RollLifecycle.FactSlot> slots, ref int operations)
+        {
+            var cache = new Dictionary<int, State[]>();
+            State[] Roll(int removedNow)
+            {
+                if (cache.TryGetValue(removedNow, out var known)) return known;
+                var states = D20RollLifecycle.RollOutcomes(model, removedNow, slots, die => InitialFailure(die, dc))
+                    .Select(outcome => D20RollLifecycle.ResolveSave(outcome.Roll, outcome.Removed, slots, bonus, dc,
+                        model.SaveSuccessFact, model.SaveSuccessBonus)).ToArray();
+                cache[removedNow] = states;
+                return states;
+            }
+
+            int used = operations;
+            var probabilities = new Dictionary<(int Removed, bool Failed), double>();
+            bool Add(State value, double factor)
+            {
+                if (++used > D20RollLifecycle.WorkLimit) return false;
+                var key = (value.Removed, value.Failed);
+                probabilities.TryGetValue(key, out double old);
+                probabilities[key] = old + value.P * factor;
+                return true;
+            }
+            foreach (var initial in Roll(removed))
+            {
+                if (!persistent || initial.Failed)
+                {
+                    if (!Add(initial, 1)) return null;
+                }
+                else foreach (var repeated in Roll(initial.Removed))
+                    if (!Add(repeated, initial.P)) return null;
+            }
+            operations = used;
+            return probabilities.Select(pair => new State { Removed = pair.Key.Removed, Failed = pair.Key.Failed, P = pair.Value }).ToArray();
         }
     }
 }

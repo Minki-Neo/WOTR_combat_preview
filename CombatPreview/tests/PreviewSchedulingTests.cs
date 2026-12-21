@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using CombatPreview;
 static class PreviewSchedulingTests
 {
@@ -8,6 +9,46 @@ static class PreviewSchedulingTests
     static void Check(bool value, string message) { count++; if (!value) throw new Exception(message); }
     public static void Run()
     {
+        var timing = new PreviewFrameTiming();
+        timing.Advance(40, .2f);
+        timing.Mark(PreviewFrameWork.Weapon);
+        timing.Advance(40, .2f);
+        timing.Advance(41, .021f);
+        Check(timing.For(PreviewFrameWork.Weapon).Frames == 1 && timing.For(PreviewFrameWork.Weapon).Over33Ms == 0,
+            "only the next frame's interval belongs to the weapon work");
+        timing.Mark(PreviewFrameWork.Weapon);
+        timing.Mark(PreviewFrameWork.Spell);
+        timing.Clear(keepCurrentFrame: true);
+        timing.Advance(42, .12f);
+        var both = timing.For(PreviewFrameWork.WeaponAndSpell);
+        Check(both.Frames == 1 && both.Over33Ms == 1 && both.Over100Ms == 1,
+            "an automatic report carries pending work into the next window and counts a combined frame once");
+        Check(timing.For(PreviewFrameWork.None).Frames == 0, "initial unclassified frame does not become idle work");
+        timing.Advance(45, .3f);
+        timing.Advance(46, .040f);
+        Check(timing.For(PreviewFrameWork.None).Frames == 1 && timing.For(PreviewFrameWork.None).Over100Ms == 0,
+            "a missing frame is dropped; an observed frame without work is recorded");
+        timing.Mark(PreviewFrameWork.Spell);
+        timing.Clear(keepCurrentFrame: false);
+        timing.Advance(47, .15f);
+        Check(timing.For(PreviewFrameWork.Spell).Frames == 0, "a settings boundary drops an interval spanning both configurations");
+        timing.Mark(PreviewFrameWork.Spell);
+        timing.Advance(48, .015f);
+        Check(timing.For(PreviewFrameWork.Spell).Frames == 1, "spell work uses its own frame count after a setting change");
+
+        var turn = new PreviewContextTransition();
+        Check(!turn.Update(eligible: true), "first eligible frame preserves the initial cache");
+        Check(turn.Update(eligible: false), "leaving an eligible turn clears the preview and caches");
+        for (int frame = 0; frame < 600; frame++)
+            Check(!turn.Update(eligible: false), "waiting outside an eligible turn never repeats the clear");
+        Check(turn.Update(eligible: true), "entering clears observations made while outside an eligible turn");
+        Check(!turn.Update(eligible: true), "remaining in the same eligibility state preserves cached previews");
+        var grace = new SpellAimDisplayGrace();
+        Check(!grace.Active && grace.Hold(1), "first empty aim sample retains the displayed area");
+        Check(grace.Hold(1.12) && !grace.Hold(1.21), "repeated empty frames cannot extend the display deadline");
+        grace.Reset();
+        Check(!grace.Active && grace.Hold(2), "fresh targets or a new context reset display grace");
+        Check(!grace.Hold(1.9), "clock reversal cannot keep stale rows");
         foreach (double cost in new[] { .001, .005 })
         {
             var targets = Enumerable.Range(0, 32).Select(value => "target-" + value).ToArray();
@@ -68,6 +109,31 @@ static class PreviewSchedulingTests
         Check(rawLines.Count == 21 && separateBudget.DroppedRaw == 0, "preview budget exhaustion cannot consume actual-event budget");
         for (int i = 0; i < 256; i++) separateBudget.RecordSpellObservation("actual-" + i, context, new Dictionary<string, object> { ["checkKind"] = "save" });
         Check(separateBudget.DroppedRaw == 1, "raw cap is counted separately");
+        using (var entered = new ManualResetEventSlim())
+        using (var release = new ManualResetEventSlim())
+        {
+            var delivered = new List<string>();
+            var background = new BackgroundDiagnosticLog(line =>
+            {
+                entered.Set();
+                if (!release.Wait(5000)) throw new TimeoutException();
+                delivered.Add(line);
+            }, maximumCharacters: 6);
+            try
+            {
+                background.Enqueue("first");
+                Check(entered.Wait(5000), "file work starts off the submitting thread");
+                background.Enqueue("next");
+                background.Enqueue("overflow");
+                Check(background.Dropped == 1, "a full file queue counts drops without blocking");
+                Check(!background.Flush(0), "flush reports a blocked writer");
+            }
+            finally { release.Set(); background.Flush(5000); }
+            Check(delivered.SequenceEqual(new[] { "first", "next" }), "accepted diagnostic lines write in order");
+        }
+        var broken = new BackgroundDiagnosticLog(_ => throw new InvalidOperationException());
+        broken.Enqueue("line");
+        Check(!broken.Flush(5000) && broken.Faulted && broken.Dropped == 1, "write failure is visible to diagnostics");
         Console.WriteLine("PASS: " + count + " AoE scheduling / early log budget assertions");
     }
 }

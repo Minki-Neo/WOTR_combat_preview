@@ -17,6 +17,7 @@ namespace CombatPreview
     {
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly DiagnosticRecorder recorder;
+        readonly BackgroundDiagnosticLog fileLog;
         bool active;
         readonly HashSet<string> loggedPreviews = new HashSet<string>();
         readonly Dictionary<string, string> loggedActionPlans = new Dictionary<string, string>();
@@ -32,15 +33,27 @@ namespace CombatPreview
         }
         sealed class LinkedPreview { internal BetaComparison Comparison; internal long Time; }
         readonly Dictionary<string, LinkedPreview> damagePreviews = new Dictionary<string, LinkedPreview>();
+        readonly ConditionalWeakTable<RuleDealDamage, DamageHealthStart> damageHealthStarts =
+            new ConditionalWeakTable<RuleDealDamage, DamageHealthStart>();
+        long damageHealthSequence;
+        sealed class DamageHealthStart
+        {
+            internal object Target;
+            internal long Sequence, Hp;
+            internal int MaxHp, TemporaryHp;
+            internal Dictionary<string, object>[] HitCycles;
+        }
         internal PassiveAttackDiagnostics(string path)
         {
-            var log = new LocalDiagnosticLog(path); recorder = new DiagnosticRecorder(log.Write, () => clock.ElapsedMilliseconds);
+            var log = new LocalDiagnosticLog(path);
+            fileLog = new BackgroundDiagnosticLog(log.Write);
+            recorder = new DiagnosticRecorder(fileLog.Enqueue, () => clock.ElapsedMilliseconds);
             recorder.SetRuntimeMetadata(new Dictionary<string, string> {
                 { "modVersion", typeof(Main).Assembly.GetName().Version.ToString() },
                 { "modAssemblyMvid", typeof(Main).Module.ModuleVersionId.ToString() },
                 { "nativeHealthIntegration", "Removed" },
                 { "healthProjectionModel", "target-defense-then-temporary-then-main;weapon-mean-approximation;spell-distribution-first" },
-                { "diagnosticFeatures", "completed-ruling;frozen-display;health-projection;performance-window-v1;command-rule-row-link;frozen-begin-inputs;unavailable-source" },
+                { "diagnosticFeatures", "completed-ruling;frozen-display;health-projection;performance-window-v2;weapon-health-event-pair;idle-panel-fast-path;command-rule-row-link-v3;weapon-additional-damage-source;frozen-begin-inputs;unavailable-source;spell-turning;hardness;target-fact-bonuses" },
                 { "gameVersion", Compatibility.GameVersion },
                 { "gameAssemblyMvid", typeof(RuleAttackRoll).Module.ModuleVersionId.ToString() },
                 { "ummVersion", typeof(UnityModManagerNet.UnityModManager).Assembly.GetName().Version.ToString() },
@@ -51,9 +64,11 @@ namespace CombatPreview
         internal bool PerformanceWindow(Dictionary<string, object> report)
         {
             if (!active && !CanObserve()) return false;
+            report["fileQueueDropped"] = fileLog.Dropped;
             return recorder.RecordPerformanceWindow(report);
         }
-        internal void Reset() { recorder.Enabled = false; active = false; loggedPreviews.Clear(); spellPreviewLoggedAt.Clear(); recentSpellPreviews.Clear(); spellRefreshCount = 0; loggedActionPlans.Clear(); damagePreviews.Clear(); nextReferenceLog.Clear(); }
+        internal void FlushFileOnExit() { fileLog.Flush(1000); }
+        internal void Reset() { recorder.Enabled = false; active = false; loggedPreviews.Clear(); spellPreviewLoggedAt.Clear(); recentSpellPreviews.Clear(); spellRefreshCount = 0; loggedActionPlans.Clear(); damagePreviews.Clear(); damageHealthSequence++; nextReferenceLog.Clear(); }
         sealed class LoggedSpellPreview
         {
             internal string Id, InputStamp;
@@ -113,6 +128,10 @@ namespace CombatPreview
             }
         }
         readonly Dictionary<string, float> nextReferenceLog = new Dictionary<string, float>();
+        internal void EffectSkips(DiagnosticContext context, string channel, string signature, Func<Dictionary<string, object>[]> entries, bool truncated)
+        {
+            if (Main.Settings.LocalDiagnostics && CanObserve()) recorder.RecordEffectSkips(context, channel, signature, entries, truncated);
+        }
         internal void PreviewShown(BetaSnapshot snapshot)
         {
             if (!CanObserve() || snapshot == null || !Main.Settings.CompareBeta) return;
@@ -129,8 +148,9 @@ namespace CombatPreview
             if (recorder.RecordBetaPreview(snapshot, manual ? DefenseReader.Scenario(s) : null,
                 PassiveRuleResults.Installed ? "Installed" : "Unavailable", BetaRuntime.ObservedAB, BetaRuntime.ObservedAC, BetaRuntime.ObservedCounts, BetaRuntime.ObservedBaseAB, BetaRuntime.ObservedWeaponStats, BetaRuntime.NativeCacheStatus, reference)) loggedPreviews.Add(key);
         }
-        internal string Status { get { return recorder.Faulted ? "Stopped after a file write failure"
-            : "Dropped by rate limit: " + recorder.Dropped + " | Ignored simulated events: " + recorder.IgnoredSimulated; } }
+        internal string Status { get { return recorder.Faulted || fileLog.Faulted ? "Stopped after a diagnostic write failure"
+            : "Dropped by rate limit: " + recorder.Dropped + " | File queue drops: " + fileLog.Dropped
+                + " | Ignored simulated events: " + recorder.IgnoredSimulated; } }
         bool CanObserve()
         {
             if (OverlayReference.Active) return false;
@@ -138,7 +158,7 @@ namespace CombatPreview
                 && (Main.Settings.LocalDiagnostics || (Main.Settings.ShowOnHover && Main.Settings.CompareBeta));
             if (!enabled) { if (active) Reset(); return false; }
             if (!active) { recorder.Enabled = true; active = true; }
-            return !recorder.Faulted;
+            return !recorder.Faulted && !fileLog.Faulted;
         }
         string Id(object value)
         { return BetaIdentity.Id(value); }
@@ -164,7 +184,7 @@ namespace CombatPreview
                 var context = Context(evt);
                 var comparison = BetaRuntime.After(evt);
                 var rawInputs = CompletedAttackEvidence.Capture(evt);
-                rawInputs["displayedInputs"] = DisplayedCombatEvidence.Capture(comparison);
+                rawInputs["displayedInputs"] = DisplayedCombatEvidence.Freeze(comparison);
                 PruneDamagePreviews();
                 if (comparison != null) damagePreviews[Id(evt)] = new LinkedPreview { Comparison = comparison, Time = clock.ElapsedMilliseconds };
                 // This observer does not know the complete condition revision or
@@ -178,8 +198,7 @@ namespace CombatPreview
             }
             catch (Exception e)
             {
-                Reset(); Main.Settings.LocalDiagnostics = false; Main.Settings.CompareBeta = false; BetaRuntime.Invalidate();
-                Main.Error("Passive diagnostics disabled", e);
+                Main.Error("Passive diagnostics record unavailable", e);
             }
         }
         DiagnosticContext Context(RuleAttackRoll evt, Kingmaker.EntitySystem.Entities.UnitEntityData actualAttacker = null,
@@ -196,14 +215,47 @@ namespace CombatPreview
         public void OnEventAboutToTrigger(RuleDealDamage evt)
         {
             if (evt == null || evt.IsFake || evt.AttackRoll?.IsFake == true || DryRun.Active || OverlayReference.Active || !CanObserve()) return;
+            if (Main.Settings.LocalDiagnostics && Main.Settings.TraceCombatSources)
+            {
+                // Advancing even for spell damage excludes weapon windows crossed by a nested damage event.
+                long sequence = ++damageHealthSequence;
+                if (evt.AttackRoll?.RuleAttackWithWeapon != null
+                    && BetaReader.ReadHealth(evt.Target, out long hp, out int maxHp, out int temporaryHp))
+                {
+                    damageHealthStarts.Remove(evt);
+                    damageHealthStarts.Add(evt, new DamageHealthStart {
+                        Target = evt.Target, Sequence = sequence, Hp = hp, MaxHp = maxHp, TemporaryHp = temporaryHp,
+                        HitCycles = ReadHitCycles(evt)
+                    });
+                }
+            }
             CaptureSpellInput(evt, evt.Target);
         }
+        static Dictionary<string, object>[] ReadHitCycles(RuleDealDamage evt)
+        {
+            try { return TargetCombatReader.ReadHitCycleEvidence(evt.Initiator, evt.Target, evt.AttackRoll?.Weapon); }
+            catch (Exception) { return null; }
+        }
+
         Dictionary<string, object> CaptureDamageTrace(RuleDealDamage evt, BetaComparison comparison)
         {
             var trace = CompletedDamageTrace.Capture(evt, comparison);
-            trace["displayedInputs"] = DisplayedCombatEvidence.Capture(comparison);
+            trace["displayedInputs"] = DisplayedCombatEvidence.Freeze(comparison);
             trace["defenseAtCompletion"] = CompletedAttackEvidence.Defense(evt.Target);
             trace["capturePolicy"] = "Completed actual ruling only; no intermediate defense snapshots";
+            if (damageHealthStarts.TryGetValue(evt, out var start))
+            {
+                damageHealthStarts.Remove(evt);
+                if (Main.Settings.LocalDiagnostics && Main.Settings.TraceCombatSources)
+                {
+                    if (start.HitCycles != null) trace["hitCyclesAtDamageBegin"] = start.HitCycles;
+                    trace["healthAtBegin"] = new Dictionary<string, object> {
+                        { "currentHp", start.Hp }, { "maximumHp", start.MaxHp }, { "temporaryHp", start.TemporaryHp },
+                        { "sameTarget", ReferenceEquals(start.Target, evt.Target) },
+                        { "otherDamageRuleBegan", start.Sequence != damageHealthSequence }
+                    };
+                }
+            }
             return trace;
         }
         void PruneDamagePreviews()
@@ -244,8 +296,7 @@ namespace CombatPreview
             }
             catch (Exception e)
             {
-                Reset(); Main.Settings.LocalDiagnostics = false; Main.Settings.CompareBeta = false; BetaRuntime.Invalidate();
-                Main.Error("Passive damage diagnostics disabled", e);
+                Main.Error("Passive damage diagnostics record unavailable", e);
             }
         }
     }

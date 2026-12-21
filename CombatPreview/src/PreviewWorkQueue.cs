@@ -3,6 +3,19 @@ using System.Linq;
 
 namespace CombatPreview
 {
+    // A brief gap in target callbacks may retain the drawn panel, never target evidence.
+    internal struct SpellAimDisplayGrace
+    {
+        double? firstEmpty;
+        internal bool Hold(double now)
+        {
+            if (!firstEmpty.HasValue) firstEmpty = now;
+            return now >= firstEmpty.Value && now - firstEmpty.Value < .2;
+        }
+        internal void Reset() { firstEmpty = null; }
+        internal bool Active => firstEmpty.HasValue;
+    }
+
     // A cycle tracks completed members separately from pending members, so
     // repeated target observations do not restart or starve a large AoE batch.
     internal sealed class PreviewWorkQueue<T> where T : class

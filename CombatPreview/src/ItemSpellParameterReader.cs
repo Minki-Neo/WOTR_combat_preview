@@ -29,7 +29,7 @@ namespace CombatPreview
             return CombatFields.Read(fact, "<SourceItem>k__BackingField") as ItemEntity;
         }
         internal static bool TryRead(AbilityData ability, UnitEntityData caster, out int dc, out int level,
-            out Metamagic meta, out Dictionary<string, object> evidence, out string reason)
+            out Metamagic meta, out Dictionary<string, object> evidence, out string reason, bool allowPartial = false)
         {
             dc = level = 0; meta = 0; reason = null; evidence = null;
             var item = Item(ability);
@@ -44,13 +44,21 @@ namespace CombatPreview
             int? specialized = kind == 2 && specialization != null
                 ? SpellCasterLevelReader.ReadBook(specialization.SpecializedClassSpellbook, caster) : null;
             if (kind == 2 && specialization != null && !specialized.HasValue)
-            { reason = "ScrollSpecializationBookUnavailable"; return false; }
+            {
+                reason = "ScrollSpecializationBookUnavailable";
+                if (!allowPartial) return false;
+            }
             var potion = caster.Get<UnitPartEnhancePotion>();
             var entries = CombatFields.Read(caster.Get<UnitPartItemCasterLevelBonus>(), "Entries") as IEnumerable;
             var bonusSources = new List<Dictionary<string, object>>(); int bonus = 0, visited = 0;
             if (entries != null) foreach (var entry in entries)
             {
-                if (++visited > 64) { reason = "ItemCasterLevelSourceLimit"; return false; }
+                if (++visited > 64)
+                {
+                    reason ??= "ItemCasterLevelSourceLimit";
+                    if (!allowPartial) return false;
+                    break;
+                }
                 if (CombatFields.Int(entry, "ItemType") != kind) continue;
                 int value = CombatFields.Int(entry, "Bonus"); bonus = checked(bonus + value);
                 bonusSources.Add(new Dictionary<string, object> { { "bonus", value }, { "type", kind } });
@@ -71,11 +79,9 @@ namespace CombatPreview
             if (kind == 3 && features.ExtendPotion) meta |= Metamagic.Extend;
             // The engine applies registered AutoMetamagic to items, but skips
             // rods and next-spell metamagic. Resolve only audited predicates.
-            if (!AutoMetamagicReader.Resolve(ability, caster, meta, out meta, out var automatic, out reason))
+            if (!AutoMetamagicReader.Resolve(ability, caster, meta, out meta, out var automatic, out var autoReason))
             {
-                evidence = new Dictionary<string, object> { { "itemId", BetaIdentity.Id(item) },
-                    { "automaticMetamagicSources", automatic }, { "unavailableReason", reason } };
-                return false;
+                reason ??= autoReason;
             }
             evidence = new Dictionary<string, object> {
                 { "itemId", BetaIdentity.Id(item) }, { "itemBlueprintId", definition.AssetGuid.ToString() },
@@ -84,9 +90,10 @@ namespace CombatPreview
                 { "scrollMastery", input.ScrollMastery }, { "specializedCasterLevel", specialized },
                 { "itemCasterLevelBonuses", bonusSources }, { "tricksterMythicBonus", input.TricksterBoost ? input.Mythic : 0 },
                 { "dc", dc }, { "casterLevel", level }, { "metamagic", (int)meta }, { "automaticMetamagicSources", automatic },
+                { "unavailableReason", reason },
                 { "scope", "Independent audited item parameter path; item params bypass ordinary spellbook DC/CL handlers and ability overrides." }
             };
-            return true;
+            return allowPartial || reason == null;
         }
     }
 }

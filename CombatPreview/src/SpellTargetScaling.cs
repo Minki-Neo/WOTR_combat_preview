@@ -14,6 +14,13 @@ namespace CombatPreview
         internal static double Factor(Dictionary<string, object> term)
             => term.TryGetValue("targetDamageMultiplier", out var factor) ? factor is double scale ? scale : double.NaN
                 : term.TryGetValue("targetVulnerability", out var old) && old is double vulnerability ? vulnerability : 1;
+        internal static double Factor(Dictionary<string, object> term, double projectedVulnerability)
+        {
+            if (double.IsNaN(Factor(term))
+                || !term.TryGetValue("targetVulnerability", out var swarm) || !(swarm is double swarmFactor)
+                || !term.TryGetValue("targetDurability", out var durability) || !(durability is double durabilityFactor)) return double.NaN;
+            return SpellEnergyScaling.Combined(swarmFactor, projectedVulnerability, durabilityFactor) ?? double.NaN;
+        }
         internal static int Percent(Dictionary<string, object> term)
             => term.TryGetValue("energyBonusPercent", out var percent) && percent is int value ? value : 0;
     }

@@ -10,10 +10,18 @@ class Program {
   AssemblyLoadContext.Default.Resolving += (context, name) => File.Exists(Path.Combine(folder, name.Name + ".dll")) ? context.LoadFromAssemblyPath(Path.Combine(folder, name.Name + ".dll")) : null;
   var a = AssemblyLoadContext.Default.LoadFromAssemblyPath(folder + "/Assembly-CSharp.dll");
   foreach(var pair in new[] {
+   ("Kingmaker.Blueprints.Items.Weapons.BlueprintWeaponType", "Category"),
+   ("Kingmaker.UnitLogic.Mechanics.Components.AddOutgoingDamageTrigger", "Actions"),
+   ("Kingmaker.UnitLogic.Mechanics.Components.AddOutgoingDamageTrigger", "m_AbilityType"),
+   ("Kingmaker.UnitLogic.Mechanics.Components.AddOutgoingDamageTrigger", "m_AbilityList"),
    ("Kingmaker.UnitLogic.FactLogic.AddClusteredAttack", "AttackType"),
    ("Kingmaker.Designers.Mechanics.Facts.ModifyD20", "ActionsToTrigger"),
    ("Kingmaker.Designers.Mechanics.Facts.ModifyD20", "DispellOn20"),
    ("Kingmaker.Designers.Mechanics.Facts.ModifyD20", "DispellOnRerollFinished"),
+   ("Kingmaker.UnitLogic.Buffs.Components.AddBuffActions", "Activated"),
+   ("Kingmaker.UnitLogic.Buffs.Components.AddBuffActions", "Deactivated"),
+   ("Kingmaker.UnitLogic.Buffs.Components.AddBuffActions", "NewRound"),
+   ("Kingmaker.UnitLogic.Buffs.Components.AddBuffActions", "Dispose"),
    ("Kingmaker.UnitLogic.UnitState", "m_Size"),
    ("Kingmaker.Blueprints.Items.Weapons.WeaponDamageScaleTable", "Data"),
    ("Kingmaker.Blueprints.Items.Weapons.WeaponDamageScaleTable+TableData", "Rows"),
@@ -154,6 +162,16 @@ class Program {
    ("Kingmaker.UnitLogic.Mechanics.ContextDiceValue", "DiceType"),
    ("Kingmaker.UnitLogic.Mechanics.ContextDiceValue", "DiceCountValue"),
    ("Kingmaker.UnitLogic.Mechanics.ContextDiceValue", "BonusValue"),
+   ("Kingmaker.UnitLogic.Class.Kineticist.Properties.FightingDefensivelyAttackPenaltyProperty", "m_Features"),
+   ("Kingmaker.UnitLogic.Class.Kineticist.Properties.FightingDefensivelyAttackPenaltyProperty", "m_DuelingFeatures"),
+   ("Kingmaker.UnitLogic.Class.Kineticist.Properties.FightingDefensivelyAttackPenaltyProperty", "m_HalfBuff"),
+   ("Kingmaker.RuleSystem.Rules.EnhancementValue", "m_Bonus"),
+   ("Kingmaker.RuleSystem.Rules.EnhancementValue", "m_ExtraBonus"),
+   ("Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstSize", "m_Type"),
+   ("Kingmaker.Designers.Mechanics.Facts.AttackBonusAgainstSize", "m_TargetFact"),
+   ("Kingmaker.RuleSystem.Rules.RuleSpellResistanceCheck", "m_AdditionalSpellPenetration"),
+   ("Kingmaker.Designers.Mechanics.Facts.BindAbilitiesToClass", "m_Abilites"),
+   ("Kingmaker.UnitLogic.Mechanics.ContextValue", "Property"),
    ("Kingmaker.UnitLogic.Mechanics.ContextValue", "ValueType"),
    ("Kingmaker.UnitLogic.Mechanics.ContextValue", "Value"),
    ("Kingmaker.UnitLogic.Mechanics.ContextValue", "ValueRank"),
@@ -287,6 +305,21 @@ class Program {
   var ability = a.GetType("Kingmaker.UnitLogic.Abilities.AbilityData", true);
   if (ability.GetMethod("CalculateParams", Type.EmptyTypes) == null || ability.GetMethod("WouldCurrentlyTarget") == null) throw new Exception("Spell observer methods missing");
   count += 2;
-  Console.WriteLine("PASS: " + count + " supplied-game metadata layout checks; no game code executed");
+  var propertySettings = a.GetType("Kingmaker.UnitLogic.Mechanics.Properties.PropertySettings", true);
+  var settings = Activator.CreateInstance(propertySettings);
+  var adjust = propertySettings.GetMethod("Apply", new[] { typeof(int) });
+  var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+  void Set(string name, object value) {
+   var field = propertySettings.GetField(name, flags) ?? throw new Exception("Missing property setting " + name);
+   field.SetValue(settings, field.FieldType.IsEnum ? Enum.Parse(field.FieldType, (string)value) : value);
+  }
+  Set("m_Progression", "Div2");
+  if ((int)adjust.Invoke(settings, new object[] { 15 }) != 7) throw new Exception("Property halves class level with integer division");
+  Set("m_Negate", true);
+  Set("m_LimitType", "MinMax");
+  Set("m_Min", -4);
+  Set("m_Max", 0);
+  if ((int)adjust.Invoke(settings, new object[] { 15 }) != -4) throw new Exception("Property progression precedes negation and clamping");
+  Console.WriteLine("PASS: " + count + " supplied-game metadata layout checks and 2 pure property progression checks; no rules triggered");
  }
 }

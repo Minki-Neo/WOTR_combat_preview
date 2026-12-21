@@ -41,6 +41,18 @@ static class ActiveProbabilityTests
             Near(model.SaveFailure(bonus, dc, true), 1 - saveSuccess * saveSuccess, "persistent plus reroll");
             Near(model.Resistance(bonus, dc), sr, "SR lacks natural-1/20 and successable conditional gate");
         }
+        var skill = new D20RollModel();
+        Near(skill.SkillResistance(18 + 2, 30, false, 0), .55, "final current skill plus SR bonus reaches adjusted DC");
+        Near(skill.SkillResistance(18 + 2, 30, true, 0), 1, "take 10 applies at exact equality");
+        Near(skill.SkillResistance(18 + 2, 31, true, 6), .8, "post-roll success bonus cannot enable take 10");
+        Near(skill.SkillResistance(18 + 2, 21, false, 0), 1, "natural one can succeed on the skill check");
+        Near(skill.SkillResistance(18 + 2, 41, false, 0), 0, "natural twenty can fail on the skill check");
+        Near(skill.SkillResistance(18 + 2, 31, false, -3), .5, "conditional success bonus cannot turn a success into failure");
+        // The failure test for a reroll uses the refreshed skill and DC.
+        // The conditional success bonus is considered only after the die.
+        var skillLowOnFailure = Model(1, false, true);
+        Near(skillLowOnFailure.SkillResistance(20, 31, false, 3), .5 + .15 * .65,
+            "skill reroll tests against the current DC before applying the success bonus");
         var favorable = new D20RollModel(); favorable.AfterRoll.Add(1);
         Near(favorable.Resistance(0, 11), .75, "Favorable Magic SR");
         favorable.AfterRoll.Clear(); favorable.AfterRoll.Add(-1);
@@ -92,12 +104,79 @@ static class ActiveProbabilityTests
         Near(chain[0].Rows[0].RollProbabilityAvailable ? 1 : 0, 1, "first consuming roll known");
         Near(chain[1].Rows[0].RollProbabilityAvailable ? 1 : 0, 0, "second weapon cannot reuse consumed source");
         Near(chain[0].Rows[0].AfterDefense.Available ? 1 : 0, 0, "consuming confirmation uncertainty not a damage value");
+        var luck = new D20RollModel { ConsumesEffect = true };
+        luck.Modifiers.Add(new D20Modifier { Source = "luck", FactKey = "luck-instance", SimpleAttackConsumption = true,
+            ConsumeWhenApplied = true, Compare = 5, CompareValue = 1, Rerolls = 1, TakeBest = true });
+        one = BetaModel.Build(Input("actor", "one", luck), "one");
+        two = BetaModel.Build(Input("actor", "two", luck), "two");
+        chain = BetaModel.BuildSequence(new[] { one, two });
+        Near(chain[0].Rows[0].Hit, .525, "reroll a natural one against AC 11");
+        Near(chain[0].Rows[0].Crit, .05 * .525 + .0025 * .5, "confirmation respects consumption during attack");
+        Near(chain[1].Rows[0].Hit, .5 + .025 * (1 - .05 - .05 * .05), "next weapon shares remaining reroll");
+        Near(chain[1].Rows[0].AfterDefense.Available && chain[0].Rows[0].ExpectedRaw.HasValue ? 1 : 0, 1,
+            "logged single consumable no longer blanks expected damage");
         var unknown = new D20RollModel { Complete = false };
         one = BetaModel.Build(Input("actor", "one", unknown).WithConcealment(0, "one", 1), "one");
         two = BetaModel.Build(Input("friend", "two", Model(1, true)).WithConcealment(0, "two", 1), "two");
         chain = BetaModel.BuildSequence(new[] { one, two });
         Near(chain[1].Rows[0].RollProbabilityAvailable ? 1 : 0, 0, "unknown first hit invalidates later mirror state");
         Near(chain[1].Rows[0].ExpectedRaw.HasValue ? 1 : 0, 0, "no invented fair-die raw damage fallback");
+        var display = BetaModel.ForDisplay(chain[0]);
+        Near(display.Rows[0].RollProbabilityAvailable && display.Rows[0].ExpectedRaw.HasValue
+            && display.Rows[0].AfterDefense.Available && display.Rows[0].AfterDefense.Approximate ? 1 : 0, 1,
+            "unknown modifier retains numeric display and approximate provenance");
+        Near(chain[0].Rows[0].RollProbabilityAvailable ? 1 : 0, 0, "display fallback preserves strict result");
+        var unreachable = new BetaRow { AB = 0, AC = 100, RollProbabilityAvailable = false };
+        var estimated = BetaModel.ForDisplay(new BetaSnapshot("unreachable", chain[0].Input, new[] { unreachable })).Rows[0];
+        Near(estimated.HitAcOnly, .05, "natural twenty hits AC before the mirror image check");
+        Near(estimated.Hit, .025, "one image halves delivery to the real target");
+        Near(estimated.Crit, 0, "natural twenty cannot confirm an unreachable AC");
+        double allOutcomes = Enumerable.Repeat(.05, 20).Sum();
+        Near(DamageMath.Expected(allOutcomes, .05, 10, 20), 10.5, "rounded full probability preserves the weapon estimate");
+        bool rejected = false;
+        try { DamageMath.Expected(1.001, 0, 10, 20); } catch (ArgumentOutOfRangeException) { rejected = true; }
+        Near(rejected ? 1 : 0, 1, "invalid probability remains rejected");
+        var basic = new BetaInput("actor", "enemy", "item", "turn", "basic", 1, 1, 10, 1, 3, 0, 20, 2,
+            false, true, false, source: "basic-display", modifierNotes: new[] { "fixture missing type" });
+        var projected = BetaModel.ForDisplay(BetaModel.Build(basic, "basic"));
+        var weaponInput = new BetaInput("actor", "enemy", "item", "turn", "weapon", 6, 10, 21, 1, 8, 2, 19, 2,
+            true, true, false, defense: new DefenseProfile { Complete = true });
+        foreach (bool unarmed in new[] { true, false })
+        {
+            var scoped = weaponInput.WithWeaponScope(unarmed, !unarmed).WithConcealment(0, "scope");
+            var attacks = BetaModel.ForDisplay(BetaModel.Build(scoped, "scope"));
+            Near(attacks.Rows.Count, 2, "preserve iterative attacks without inventing an offhand");
+            Near(attacks.Rows[0].Hit, .5, "preserve primary attack bonus");
+            Near(attacks.Rows[1].Hit, .25, "preserve iterative penalty");
+            Near(attacks.Rows[0].ExpectedRaw.Value, 6.5 * (.5 + .1 * .5), "use actual dice and threat range");
+            Near(scoped.WeaponScope != null && weaponInput.WeaponScope == null ? 1 : 0, 1, "scope stays with this weapon");
+        }
+        IEnumerable<string> BrokenOffhand()
+        {
+            yield return "primary";
+            throw new InvalidOperationException("offhand read failed");
+        }
+        var recoveredWeapons = PreviewEquipment.ReadAvailable(BrokenOffhand(), out var equipmentFailure);
+        Near(recoveredWeapons.SequenceEqual(new[] { "primary" }) && equipmentFailure != null ? 1 : 0, 1,
+            "a later broken equipment slot preserves the primary weapon");
+        var compact = PanelPresentation.CompactWeaponRow(projected, projected.Rows[0]);
+        foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, -1d })
+        {
+            var broken = new BetaRow { AB = 0, AC = 11, Hit = invalid, Crit = invalid, ExpectedRaw = invalid,
+                AfterDefense = new MitigatedResult { Available = true, Expected = invalid } };
+            var mixedRows = new BetaSnapshot("mixed", chain[0].Input.WithConcealment(double.NaN, "unreadable"), new[] { display.Rows[0], broken });
+            var recovered = BetaModel.ForDisplay(mixedRows);
+            Near(ReferenceEquals(recovered.Rows[0], display.Rows[0]) ? 1 : 0, 1, "a corrupt sibling cannot replace a valid row");
+            Near(recovered.Rows[1].Hit, .5, "invalid hit and concealment recover from AB and AC");
+            Near(double.IsFinite(recovered.Rows[1].ExpectedRaw.Value) && double.IsFinite(recovered.Rows[1].AfterDefense.Expected) ? 1 : 0,
+                1, "raw and mitigated damage are finite after display recovery");
+            broken.Hit = .7;
+            Near(BetaModel.ForDisplay(mixedRows).Rows[1].Hit, .7, "valid hit survives corrupt critical chance");
+        }
+        Near(compact.Contains(projected.Rows[0].Hit.ToString("P0")) && compact.Contains(PanelPresentation.Value(projected.Rows[0].AfterDefense.Expected))
+            && !compact.Contains("—") ? 1 : 0, 1, "compact display retains the fallback probability and damage");
+        Near(ReferenceEquals(projected, BetaModel.ForDisplay(projected)) && projected.Rows[0].AfterDefense.ApproximationAssumptions.Contains("fixture missing type") ? 1 : 0,
+            1, "repeated presentation preserves the original fallback reason");
         var readiness = new PreviewReadiness(10, 20);
         var state = readiness.Observe(10, false, false);
         Near(state["firstParametersReadyMs"] == null ? 1 : 0, 1, "not ready is not zero latency");

@@ -205,13 +205,71 @@ namespace CombatPreview
                 && Mathf.Abs(b.y - a.y) < Screen.height * .4f && top > Screen.height * .5f
                 && top < Screen.height - 24 && Mathf.Max(a.x, b.x) > 0 && Mathf.Min(a.x, b.x) < Screen.width;
         }
+        float retryDetailedPanelAt;
+        Vector2 compactScroll;
         void OnGUI()
-        { using (PreviewPerformance.Measure("panel-OnGUI")) DrawUI(); }
+        {
+            if (!BetaRuntime.Enabled
+                || panelStyle != null && panelSpellAbility == null && m_Target == null && !BetaRuntime.AlertVisible)
+            {
+                HidePanelBlocker();
+                return;
+            }
+            using (PreviewPerformance.Measure("panel-OnGUI"))
+            {
+                if (retryDetailedPanelAt > 0 && (Time.unscaledTime < retryDetailedPanelAt || Event.current.type != EventType.Layout))
+                {
+                    DrawCompactPanel();
+                    return;
+                }
+                retryDetailedPanelAt = 0;
+                try { DrawUI(); }
+                catch (ExitGUIException) { throw; }
+                catch (Exception e)
+                {
+                    retryDetailedPanelAt = Time.unscaledTime + 3;
+                    HidePanelBlocker();
+                    Main.Error("Detailed preview drawing failed", e);
+                    GUIUtility.ExitGUI();
+                }
+            }
+        }
+        void DrawCompactPanel()
+        {
+            if (!BetaRuntime.Enabled || panelSpellAbility == null && m_Target == null) return;
+            var lines = new List<string>();
+            if (panelSpellAbility != null)
+            {
+                foreach (var entry in spellRows)
+                    lines.Add(entry.Name + " · " + (entry.EstimateCaption ?? entry.Summary?.FirstOrDefault()));
+            }
+            else foreach (var attack in panelAttacks)
+            {
+                var name = attack.Actor + " · " + (attack.Weapon ?? attack.Role);
+                if (attack.Snapshot == null) { lines.Add(name + " · " + attack.Reason); continue; }
+                foreach (var row in attack.Snapshot.Rows)
+                    lines.Add(name + " #" + (row.Index + 1) + " · " + PanelPresentation.CompactWeaponRow(attack.Snapshot, row));
+            }
+            if (lines.Count == 0) return;
+            float width = Mathf.Min(640, Screen.width - 16);
+            float height = Mathf.Min(Screen.height - 24, 30 + 24 * lines.Count);
+            panelScreenRect = new Rect(8, 12, width, height);
+            GUI.Box(panelScreenRect, "전투 미리보기 · 간략 표시");
+            compactScroll = GUI.BeginScrollView(new Rect(10, 38, width - 4, height - 26), compactScroll,
+                new Rect(0, 0, width - 24, lines.Count * 24));
+            try
+            {
+                for (int i = 0; i < lines.Count; i++) GUI.Label(new Rect(4, i * 24, width - 32, 24), lines[i]);
+            }
+            finally { GUI.EndScrollView(); }
+        }
         void DrawUI()
         {
             var settings = Main.Settings;
-            if (!BetaRuntime.Enabled || settings == null) { HidePanelBlocker(); return; }
-            using (PreviewPerformance.Measure("ui-style-init")) EnsurePanelStyles();
+            if (panelStyle == null)
+            {
+                using (PreviewPerformance.Measure("ui-style-init")) EnsurePanelStyles();
+            }
             if (BetaRuntime.AlertVisible)
                 GUI.Box(new Rect(Screen.width * .5f - 330, 35, 660, 52), BetaRuntime.Alert, cardStyle);
             if (panelSpellAbility == null && (m_Target == null || panelSnapshot == null && string.IsNullOrEmpty(panelReason))) { HidePanelBlocker(); return; }
@@ -285,11 +343,11 @@ namespace CombatPreview
             double? expected = scenario != null && scenario.Available ? scenario.Expected : (double?)null;
             double? mean = expected.HasValue && row.Hit > 0 ? expected.Value / row.Hit : row.MeanOnHit;
             display = new RowDisplay {
-                Hit = (snapshot.Input.PairObserved && snapshot.Input.ConcealmentMiss == 0 && snapshot.Input.MirrorImages == 0 ? "" : "~") + row.Hit.ToString("P0"),
+                Hit = (!row.BasicHitEstimate && snapshot.Input.PairObserved && snapshot.Input.ConcealmentMiss == 0 && snapshot.Input.MirrorImages == 0 ? "" : "~") + row.Hit.ToString("P0"),
                 AB = (snapshot.Input.AttackObserved ? "" : "~") + row.AB.ToString("+0;-0;0"),
                 AC = (snapshot.Input.ACObserved ? "" : "~") + row.AC,
                 Mean = (scenario?.Approximate == true ? "≈" : "") + PanelPresentation.Value(mean),
-                Expected = (scenario?.Approximate == true ? "≈" : "") + PanelPresentation.Value(expected) + " / " + PanelPresentation.Value(row.ExpectedRaw)
+                Expected = (scenario?.Approximate == true || snapshot.Input.WeaponScope != null ? "≈" : "") + PanelPresentation.Value(expected) + " / " + PanelPresentation.Value(row.ExpectedRaw)
             };
             if (!row.RollProbabilityAvailable) { display.Hit = "—"; display.Expected = "— / —"; }
             if (!manual) { if (rowDisplays.Count >= 256) rowDisplays.Clear(); rowDisplays[row] = display; }
@@ -298,9 +356,13 @@ namespace CombatPreview
         MitigatedResult Scenario(BetaSnapshot snapshot, BetaRow row)
         {
             if (!Main.Settings.ManualScenario || !Main.Settings.ScenarioConfirmed) return row.AfterDefense;
-            if (!snapshot.Input.DamageKnown || !row.RollProbabilityAvailable) return null;
-            return MitigationMath.Calculate(snapshot.Input.Components.Select(c => c.ToTerm()).ToArray(), snapshot.Input.Multiplier,
-                row.Hit, row.Crit, DefenseReader.Scenario(Main.Settings));
+            if (!snapshot.Input.DamageKnown || !row.RollProbabilityAvailable) return row.AfterDefense;
+            try
+            {
+                var result = BetaModel.ScenarioDamage(snapshot.Input, row, DefenseReader.Scenario(Main.Settings));
+                return result?.Available == true ? result : row.AfterDefense;
+            }
+            catch (Exception) { return row.AfterDefense; }
         }
         bool ExpectedHealthDamage(out double expected)
         {
@@ -319,27 +381,78 @@ namespace CombatPreview
                     expected += row.AfterDefense.Expected;
                 }
             }
+            if (firstHit?.Known == true) expected += firstHit.ExpectedAfter;
             return any && !double.IsNaN(expected) && !double.IsInfinity(expected) && expected >= 0;
         }
+        (double Main, double Temporary)? exactWeaponHealthLoss;
+        FirstHitProjection firstHit;
+        bool partialWeaponDamage;
+        string weaponHealthFallbackReason, weaponHealthDistributionBasis;
+        (long Current, int Maximum, int Temporary, string Snapshots)? weaponHealthInputs;
+        double? weaponExpectedDamage;
+
         void CapturePanelHealthEvidence()
         {
-            using (PreviewPerformance.Measure("weapon-health-evidence")) CapturePanelHealthEvidenceCore();
+            bool firstHitFailed = false;
+            try { firstHit = FirstHitProjection.Read(panelAttacks.Where(attack => !attack.Excluded).Select(attack => attack.Snapshot).ToArray()); }
+            catch (Exception e) { firstHit = null; firstHitFailed = true; Main.Error("First hit projection unavailable", e); }
+            partialWeaponDamage = firstHitFailed || firstHit?.Known == false || panelAttacks.Any(attack => !attack.Excluded
+                && (attack.PartialEquipment || attack.Snapshot?.Input.WeaponScope != null || attack.Snapshot?.Input.ConditionalDamageSources.Count > 0));
+            weaponExpectedDamage = ExpectedHealthDamage(out var expected) ? (double?)expected : null;
+            if (weaponExpectedDamage.HasValue)
+            {
+                var snapshots = panelAttacks.Where(attack => !attack.Excluded).Select(attack => attack.Snapshot);
+                var inputs = (targetCurrentHP, targetMaximumHP, targetTemporaryHP, string.Join(",", snapshots.Select(snapshot => snapshot.Id)));
+                if (!weaponHealthInputs.HasValue || !weaponHealthInputs.Value.Equals(inputs))
+                {
+                    using (PreviewPerformance.Measure("weapon-health-distribution"))
+                    try { exactWeaponHealthLoss = BetaModel.ExactHealthLoss(
+                        snapshots,
+                        Math.Min(targetMaximumHP, Math.Max(0, targetCurrentHP)), targetTemporaryHP,
+                        out weaponHealthFallbackReason, out weaponHealthDistributionBasis, firstHit); }
+                    catch (Exception e)
+                    {
+                        exactWeaponHealthLoss = null;
+                        weaponHealthDistributionBasis = null;
+                        weaponHealthFallbackReason = e.GetType().Name;
+                    }
+                    weaponHealthInputs = inputs;
+                }
+            }
+            else
+            {
+                exactWeaponHealthLoss = null;
+                weaponHealthFallbackReason = null;
+                weaponHealthDistributionBasis = null;
+                weaponHealthInputs = null;
+            }
+            if (Main.Settings.CompareBeta || Main.Settings.LocalDiagnostics)
+            {
+                try { using (PreviewPerformance.Measure("weapon-health-evidence")) CapturePanelHealthEvidenceCore(); }
+                catch (Exception e) { Main.Error("Weapon health diagnostic unavailable", e); }
+            }
         }
         void CapturePanelHealthEvidenceCore()
         {
-            if (Main.Settings.CompareBeta != true && Main.Settings.LocalDiagnostics != true) return;
-            bool complete = ExpectedHealthDamage(out double expected);
+            bool complete = weaponExpectedDamage.HasValue;
             bool manual = Main.Settings.ManualScenario && Main.Settings.ScenarioConfirmed;
-            var loss = targetHealthKnown && complete ? HealthProjectionSelection.MeanLoss(targetCurrentHP, targetMaximumHP, targetTemporaryHP, expected) : null;
-            var tempLoss = targetHealthKnown && complete ? HealthProjectionSelection.MeanTemporaryLoss(targetTemporaryHP, expected) : null;
+            var loss = complete ? exactWeaponHealthLoss?.Main
+                ?? HealthProjectionSelection.MeanLoss(targetCurrentHP, targetMaximumHP, targetTemporaryHP, weaponExpectedDamage) : null;
+            var tempLoss = complete ? exactWeaponHealthLoss?.Temporary
+                ?? HealthProjectionSelection.MeanTemporaryLoss(targetTemporaryHP, weaponExpectedDamage) : null;
             var data = new Dictionary<string, object> {
                 { "currentHp", targetHealthKnown ? (object)targetCurrentHP : null },
                 { "maximumHp", targetHealthKnown ? (object)targetMaximumHP : null },
                 { "temporaryHp", targetHealthKnown ? (object)targetTemporaryHP : null },
-                { "expectedHpLoss", loss }, { "expectedTemporaryHpLoss", tempLoss },
-                { "expectedAfterDefense", complete ? (object)expected : null },
+                { "displayedTotalLoss", manual ? null : loss + tempLoss }, { "expectedHpLoss", loss }, { "expectedTemporaryHpLoss", tempLoss },
+                { "expectedAfterDefense", weaponExpectedDamage }, { "conditionalDamageOmitted", partialWeaponDamage },
+                { "firstHitMark", firstHit?.Mark.Label }, { "firstHitMarkDice", firstHit?.Mark.Dice },
+                { "firstHitMarkSides", firstHit?.Mark.Sides },
+                { "firstHitMarkChance", firstHit?.Known == true ? (double?)(1 - firstHit.MissAll) : null },
+                { "firstHitMarkExpectedDamage", firstHit?.Known == true ? (double?)firstHit.ExpectedAfter : null },
                 { "status", manual ? "ManualScenario" : !targetHealthKnown ? "HealthUnavailable" : complete ? "Computed" : "DamageUnavailable" },
-                { "basis", "mean-state-hp-display" }, { "approximate", true },
+                { "basis", weaponHealthDistributionBasis ?? "mean-state-hp-display" },
+                { "approximate", partialWeaponDamage || !exactWeaponHealthLoss.HasValue }, { "projectionFallback", weaponHealthFallbackReason },
                 { "absorptionOrder", "target-defenses-then-temporary-hp-then-main-hp" },
                 { "computedFrame", Time.frameCount }, { "nativeHealthIntegration", "Removed" },
                 { "previewIds", panelAttacks.Where(a => !a.Excluded && a.Snapshot != null).Select(a => a.Snapshot.Id).ToArray() },
@@ -348,7 +461,7 @@ namespace CombatPreview
                         .Where(row => row.AfterDefense?.Available != true).Select(row => row.AfterDefense?.Reason ?? "DefenseUnavailable"))
                     .Distinct().Take(32).ToArray() },
                 { "excludedAttacks", panelAttacks.Where(a => a.Excluded).Select(a => a.Reason).Take(32).ToArray() },
-                { "scope", "Whole displayed attack sequence, including rider/mount; not the loss of a single observed hit. Mean-state approximation, not E[capped damage]." }
+                { "scope", "Whole displayed attack sequence, including rider/mount. Distribution basis identifies the state retained between attacks." }
             };
             var frozen = FrozenDiagnosticJson.Capture(data);
             foreach (var attack in panelAttacks) if (attack.Snapshot != null) attack.Snapshot.DisplayedHealth = frozen;
@@ -356,41 +469,39 @@ namespace CombatPreview
         void DrawHealthProjection()
         {
             if (!targetHealthKnown) { GUILayout.Label("체력 막대: 확인 불가", mutedStyle); return; }
-            double expected;
-            bool complete = ExpectedHealthDamage(out expected);
             bool manual = Main.Settings.ManualScenario && Main.Settings.ScenarioConfirmed;
-            bool project = complete && !manual;
+            bool project = weaponExpectedDamage.HasValue && !manual;
             double current = Math.Min(targetMaximumHP, Math.Max(0, targetCurrentHP));
             double loss = HealthProjectionSelection.MeanLoss(targetCurrentHP, targetMaximumHP, targetTemporaryHP,
-                project ? expected : (double?)null).GetValueOrDefault();
-            double? temporaryLoss = HealthProjectionSelection.MeanTemporaryLoss(targetTemporaryHP, project ? expected : (double?)null);
-            DrawHealthBar(targetCurrentHP, targetMaximumHP, loss, 26, targetTemporaryHP, temporaryLoss);
+                weaponExpectedDamage).GetValueOrDefault();
+            double? temporaryLoss = HealthProjectionSelection.MeanTemporaryLoss(targetTemporaryHP, weaponExpectedDamage);
+            double? totalLoss = project ? exactWeaponHealthLoss.HasValue
+                ? exactWeaponHealthLoss.Value.Main + exactWeaponHealthLoss.Value.Temporary : loss + temporaryLoss : null;
+            DrawHealthBar(targetCurrentHP, targetMaximumHP, totalLoss, 26, targetTemporaryHP);
             string caption = panelAttacks.Count > 0 && panelAttacks.All(a => a.Excluded) ? "현재 실행 가능한 무기 공격 없음 · 제외 사유는 아래 표시"
-                : project ? (targetTemporaryHP > 0 ? "≈ 임시 HP −" + temporaryLoss.GetValueOrDefault().ToString("0.##") + " · 본체 HP −" : "노랑: 기댓값 기준 감소 ")
-                    + loss.ToString("0.##") + " HP · 잔여 약 " + Math.Max(0, current - loss).ToString("0.##") + " (확정 아님)"
+                : project ? (exactWeaponHealthLoss.HasValue && !partialWeaponDamage ? "예상 감소 " : "예상 감소 ≈ ") + totalLoss.GetValueOrDefault().ToString("0.##")
+                    + " HP · 전체 잔여 약 " + (current + targetTemporaryHP - totalLoss.GetValueOrDefault()).ToString("0.##")
                 : targetTemporaryHP > 0 ? "파랑: 임시 HP " + targetTemporaryHP + " · 방어 후 기댓값 미확인"
                 : manual ? "수동 시나리오 · 실제 대상 체력 감소 표시 보류" : "방어 후 기댓값 미확인 · 예상 감소 표시 보류";
-            GUILayout.Label(caption, mutedStyle);
+            GUILayout.Label(project && partialWeaponDamage ? caption + " · 일부 효과 미계산" : caption, mutedStyle);
             if (panelAttacks.Any(attack => attack.Snapshot?.Rows.Any(row => row.AfterDefense?.Approximate == true) == true))
-                GUILayout.Label("≈ 보호막 근사 · 평균 피해와 평균 잔량 기준", mutedStyle);
+                GUILayout.Label("≈ 추정값 포함 · 적용한 가정은 상세에 표시", mutedStyle);
         }
 
-        void DrawHealthBar(long currentHp, int maximumHp, double loss, float height, int temporaryHp = 0, double? temporaryLoss = null)
+        void DrawHealthBar(long currentHp, int maximumHp, double? loss, float height, int temporaryHp)
         {
             double current = Math.Min(maximumHp, Math.Max(0, currentHp));
             double temporary = Math.Max(0, temporaryHp);
             double total = Math.Max(1, (double)maximumHp + temporary);
-            loss = Math.Min(current, Math.Max(0, loss));
-            double tempLoss = Math.Min(temporary, Math.Max(0, temporaryLoss.GetValueOrDefault()));
+            double forecast = Math.Min(current + temporary, Math.Max(0, loss.GetValueOrDefault()));
             var bar = GUILayoutUtility.GetRect(10, height, GUILayout.ExpandWidth(true));
             var oldColor = GUI.color;
             try
             {
                 GUI.color = new Color(.18f, .17f, .17f); GUI.DrawTexture(bar, Texture2D.whiteTexture);
                 Fill(0, current, new Color(.22f, .43f, .29f));
-                Fill(maximumHp, temporary, new Color(.20f, .53f, .78f));
-                Forecast(current, loss);
-                Forecast(maximumHp + temporary, tempLoss);
+                Fill(current, temporary, new Color(.20f, .53f, .78f));
+                Forecast(current + temporary, forecast);
             }
             finally { GUI.color = oldColor; }
             GUI.Label(bar, "HP " + currentHp + " / " + maximumHp + (temporary > 0 ? "  + 임시 " + temporaryHp : ""), healthStyle);
@@ -406,9 +517,7 @@ namespace CombatPreview
             {
                 if (amount <= 0) return;
                 float endPixel = (float)(bar.width * end / total);
-                // A small visible marker stays inside its own HP segment.
-                float available = (float)(bar.width * (end == current ? current : temporary) / total);
-                float pixels = PanelPresentation.HealthLossPixels((float)(bar.width * amount / total), available);
+                float pixels = (float)(bar.width * amount / total);
                 GUI.color = new Color(.94f, .65f, .18f);
                 GUI.DrawTexture(new Rect(bar.x + endPixel - pixels, bar.y, pixels, bar.height), Texture2D.whiteTexture);
             }
@@ -458,10 +567,11 @@ namespace CombatPreview
             {
                 var snapshot = attack.Snapshot;
                 string identity = attack.Actor + " · " + (attack.Weapon ?? attack.Role);
-                GUILayout.Label(identity, textStyle, GUILayout.MinHeight(30));
+                GUILayout.Label(identity + (snapshot?.Input.ConditionalDamageSources.Count > 0 ? " · 일부 효과 미계산" : ""), textStyle, GUILayout.MinHeight(30));
                 if (snapshot != null) GUILayout.Label((attack.DefenseText ?? "DR 미확인")
                     + (snapshot.Input.MirrorImages > 0 ? " · 거울상 " + snapshot.Input.MirrorImages + "개" : ""), mutedStyle);
                 if (snapshot != null) GUILayout.Label(attack.ActionText ?? "행동 정보 미확인", mutedStyle);
+                if (snapshot?.Input.WeaponScope != null) GUILayout.Label(snapshot.Input.WeaponScope, mutedStyle);
                 if (snapshot == null)
                 { GUILayout.Label((attack.Excluded ? "합계 제외 · " : "") + attack.Reason, textStyle); if (!attack.Excluded) manualComplete = false; continue; }
                 bool observedTotals = snapshot.Input.AttackObserved && snapshot.Input.PairObserved;
@@ -472,10 +582,12 @@ namespace CombatPreview
                     double? mean = expected.HasValue && row.Hit > 0 ? expected.Value / row.Hit : row.MeanOnHit;
                     var presented = PresentedRow(snapshot, row, scenario);
                     GUILayout.BeginHorizontal(cardStyle);
-                    TableCell("#" + (++displayIndex), actorW);
+                    displayIndex++;
+                    int attackNumber = snapshot.Input.AttackPositions?[row.Index] + 1 ?? displayIndex;
+                    TableCell("#" + attackNumber, actorW);
                     TableCell(presented.AB, abW, numberStyle);
                     TableCell(presented.AC, acW, numberStyle);
-                    TableCell(attack.DiceText ?? "—", diceW, textStyle);
+                    TableCell((attack.DiceText ?? "—") + (snapshot.Input.Manyshot && row.Index == 0 ? " · 화살 2발" : ""), diceW, textStyle);
                     TableCell(presented.Mean, meanW, numberStyle);
                     TableCell(presented.Expected, expectedW, numberStyle);
                     TableCell(presented.Hit, hitW, hitStyle);
@@ -483,6 +595,9 @@ namespace CombatPreview
                     if (settings.PanelDetails)
                         GUILayout.Label((snapshot.Input.ACObserved ? "게임 AC " : "추정 AC ") + row.AC + " · " + (snapshot.Input.AttackObserved ? "게임 AB " : "추정 AB ") + row.AB.ToString("+0;-0;0")
                             + " · " + AttackThreshold.Describe(row.AB, row.AC)
+                            + (snapshot.Input.ConfirmationBonus == 0 ? "" : " · 치명 확인 보정 " + (snapshot.Input.ConfirmationBonus?.ToString("+0;-0;0") ?? "미확인"))
+                            + (snapshot.Input.ConfirmationArmorDelta == 0 ? "" : " · 치명 확인 AC " + (row.AC + snapshot.Input.ConfirmationArmorDelta))
+                            + (snapshot.Input.FortificationChance == 0 ? "" : " · 치명타 무효화 " + snapshot.Input.FortificationChance + "%")
                             + " · 빗나감 " + SpellLethalPreview.Percent(snapshot.Input.ConcealmentMiss), rowStyle);
                     if (!attack.Excluded)
                     {
@@ -494,6 +609,8 @@ namespace CombatPreview
                 {
                     if (snapshot.Input.AttackCountReasons.Count > 0) GUILayout.Label("추가 공격: " + string.Join(", ", snapshot.Input.AttackCountReasons.ToArray()), textStyle);
                     GUILayout.Label("계산 출처: " + snapshot.Input.Source, mutedStyle);
+                    if (snapshot.Input.ConditionalDamageSources.Count > 0)
+                        GUILayout.Label("추가 피해 발동 조건 미계산 · " + string.Join(", ", snapshot.Input.ConditionalDamageSources), mutedStyle);
                     foreach (var note in snapshot.Input.ModifierNotes) GUILayout.Label(note, textStyle);
                     foreach (var note in snapshot.Input.DefenseNotes) GUILayout.Label(note, textStyle);
                     var unavailable = snapshot.Rows.FirstOrDefault(r => r.AfterDefense == null || !r.AfterDefense.Available);
@@ -503,16 +620,22 @@ namespace CombatPreview
                 }
             }
             GUILayout.EndScrollView();
+            bool markInTotal = !manual && firstHit?.Known == true;
+            if (firstHit != null)
+                GUILayout.Label(firstHit.Mark.Label + (markInTotal ? " · 첫 명중 1회 " + firstHit.Mark.Dice + "d" + firstHit.Mark.Sides + " · 발동 "
+                    + (1 - firstHit.MissAll).ToString("P0") + " · 합계에 +" + PanelPresentation.Value(firstHit.ExpectedAfter)
+                    : " · 첫 명중 피해 미계산"), mutedStyle);
             GUILayout.BeginHorizontal();
-            GUILayout.Label("실행 가능 공격 합계 (후/전)", rowStyle);
+            GUILayout.Label(partialWeaponDamage || manual && firstHit != null ? "실행 가능 공격 합계 (후/전) · 일부 효과 미계산" : "실행 가능 공격 합계 (후/전)", rowStyle);
             double? rawTotal = panelAttacks.Count > 0 && panelAttacks.All(a => a.Excluded) ? 0
                 : PanelPresentation.TotalRaw(panelAttacks.Where(a => !a.Excluded).Select(a => a.Snapshot));
+            if (markInTotal) { manualTotal += firstHit.ExpectedAfter; rawTotal += firstHit.ExpectedRaw; }
             bool approximateTotal = !manual && panelAttacks.Any(attack => attack.Snapshot?.Rows.Any(row => row.AfterDefense?.Approximate == true) == true);
             GUILayout.Label((manualComplete ? (approximateTotal ? "≈" : "") + PanelPresentation.Value(manualTotal) + (manual ? " (수동)" : "") : "—") + " / "
                 + PanelPresentation.Value(rawTotal), numberStyle);
             if (GUILayout.Button(settings.PanelDetails ? "접기 " + settings.DetailsKey : "상세 " + settings.DetailsKey, GUILayout.Width(82))) settings.PanelDetails = !settings.PanelDetails;
             GUILayout.EndHorizontal();
-            GUILayout.Label(manual ? "후=수동 방어 시나리오 · 실제 대상 방어 아님" : "후=지원 DR·저항·면역 반영 / 전=방어 전 · 특수 방어 미확인 — · 부분 추정", mutedStyle);
+            GUILayout.Label(manual ? "후=수동 방어 시나리오 · 실제 대상 방어 아님" : "후=지원 DR·저항·면역 반영 / 전=방어 전 · 조건부 암습·장비·표식 추가 피해 일부 미포함", mutedStyle);
             GUI.DragWindow(new Rect(0, 0, 10000, 28));
             if (!panelHeld && Event.current.type == EventType.Repaint) foreach (var attack in panelAttacks) if (attack.Snapshot != null && !attack.Excluded) BetaRuntime.Shown(attack.Snapshot);
         }

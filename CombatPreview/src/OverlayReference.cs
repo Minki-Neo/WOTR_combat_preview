@@ -230,7 +230,7 @@ namespace CombatPreview
             return output;
         }
         internal static Dictionary<string, object> Spell(AbilityData ability, UnitEntityData actor, UnitEntityData target, IEnumerable<SpellCheckRecord> checks)
-        { using (ScopedReadMemo<UnitEntityData, string>.Begin()) return Read(actor, target, ability, checks); }
+        { using (ScopedReadMemo<UnitEntityData, string>.BeginShared()) return Read(actor, target, ability, checks); }
 
         static double? ReferenceMiss(Dictionary<string, object> attack)
         {

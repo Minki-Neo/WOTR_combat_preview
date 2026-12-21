@@ -40,29 +40,25 @@ namespace CombatPreview
             reasons = new List<string>(); source = "basic-bab";
             if (!full || weapon.Blueprint.IsNatural) return WeaponModelRules.BasicPattern(bab, full, weapon.Blueprint.IsNatural, 0, 0);
             int extra = 0, haste = 0, penalized = 0;
-            foreach (var fact in unit.Facts.List)
+            foreach (var runtime in ActiveEffectIndex.Read(unit))
             {
-                if (!fact.Active || fact.Components.Count > 128) continue;
-                foreach (var runtime in fact.Components)
+                if (!runtime.IsSubscribedOnEventBus) continue;
+                var fact = runtime.Fact;
+                var component = runtime.SourceBlueprintComponent;
+                var specific = component as BuffExtraAttackWeaponSpecific;
+                var generic = component as BuffExtraAttack;
+                int count = 0;
+                if (specific != null && specific.RangeType.IsSuitableWeapon(weapon)) { extra++; count = 1; }
+                else if (generic != null && generic.Number > 0 && generic.Number <= 8)
                 {
-                    if (runtime == null) continue;
-                    if (AccessTools.Field(runtime.GetType(), "<IsSubscribedOnEventBus>k__BackingField")?.GetValue(runtime) as bool? != true) continue;
-                    var component = AccessTools.Field(runtime.GetType(), "<SourceBlueprintComponent>k__BackingField")?.GetValue(runtime);
-                    var specific = component as BuffExtraAttackWeaponSpecific;
-                    var generic = component as BuffExtraAttack;
-                    int count = 0;
-                    if (specific != null && specific.RangeType.IsSuitableWeapon(weapon)) { extra++; count = 1; }
-                    else if (generic != null && generic.Number > 0 && generic.Number <= 8)
-                    {
-                        count = generic.Number;
-                        if (generic.Penalized) penalized += count;
-                        else if (generic.Haste) haste = Math.Max(haste, count);
-                        else extra += count;
-                    }
-                    if (count == 0) continue;
-                    var blueprint = AccessTools.Field(fact.GetType(), "<Blueprint>k__BackingField")?.GetValue(fact) as BlueprintUnitFact;
-                    reasons.Add((blueprint == null ? "활성 추가 공격 효과" : blueprint.Name) + " +" + count);
+                    count = generic.Number;
+                    if (generic.Penalized) penalized += count;
+                    else if (generic.Haste) haste = Math.Max(haste, count);
+                    else extra += count;
                 }
+                if (count == 0) continue;
+                var blueprint = fact.Blueprint as BlueprintUnitFact;
+                reasons.Add((blueprint == null ? "활성 추가 공격 효과" : blueprint.Name) + " +" + count);
             }
             if (reasons.Count > 0) source = "active-extra-attack-components";
             return WeaponModelRules.CountPattern(1 + extra + haste, Math.Min(3, Math.Max(0, bab - 1) / 5) + penalized, false);

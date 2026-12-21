@@ -8,6 +8,7 @@ class Program
     { assertions++; if (double.IsNaN(actual) || double.IsInfinity(actual) || Math.Abs(actual - expected) > 1e-9) throw new Exception(name + ": " + actual + " != " + expected); }
     static void Main(string[] args)
     {
+        if (args.Length > 1 && args[0] == "--display-replay") { DisplayReplay.Run(args); return; }
         if (args.Length == 2 && args[0] == "--diagnostic-fixture")
         { ContractTests.WriteDiagnosticFixture(args[1]); return; }
         if (args.Length == 2 && args[0] == "--beta-fixture")
@@ -50,6 +51,24 @@ class Program
         var defense = new DefenseProfile { Complete = true, Source = "test snapshot" };
         defense.Reduction[DamageKind.Fire] = 5;
         defense.Reduction[DamageKind.Physical] = 10;
+        var totem = new DefenseProfile { Complete = true, PhysicalDecline = .5, GeneralPhysicalDeclineFactor = .5 };
+        var totemPhysical = new DamageTerm(0, 1, 53, true) { Kind = DamageKind.Physical };
+        Equal(MitigationMath.Calculate(new[] { totemPhysical }, 1, 1, 0, totem).Expected, 26, "target decline 53 rounds to 26");
+        Equal(MitigationMath.Calculate(new[] { totemPhysical, fire }, 1, 1, 0, totem).Expected, 29.5, "physical decline does not halve elemental weapon damage");
+        totemPhysical.IgnoreImmunities = true;
+        Equal(MitigationMath.Calculate(new[] { totemPhysical }, 1, 1, 0, totem).Expected, 26,
+            "registered generic damage decline is independent of the immunity-only bypass");
+        totemPhysical.IgnoreImmunities = false;
+        var objectWard = new DefenseProfile { Complete = true };
+        objectWard.Hardness[DamageKind.Physical] = 10;
+        objectWard.Hardness[DamageKind.Fire] = 10;
+        objectWard.ObjectDurability[DamageKind.Fire] = .5;
+        var objectPhysical = new DamageTerm(0, 1, 8, false) { Kind = DamageKind.Physical };
+        var objectFire = new DamageTerm(0, 1, 12, false) { Kind = DamageKind.Fire };
+        Equal(MitigationMath.Calculate(new[] { objectPhysical, objectFire }, 1, 1, 0, objectWard).Expected, 4,
+            "shared hardness consumes the same allowance across two components");
+        Equal(MitigationMath.Calculate(new[] { objectPhysical, objectFire }, 1, 1, 0, SupportedCombatRules.Copy(objectWard)).Expected, 4,
+            "hardness state survives copied preview defense");
         var mixed = MitigationMath.Calculate(new[] {physical, fire},2,1,0,defense);
         Equal(mixed.Available ? 1 : 0,1,"mitigation available");
         Equal(mixed.Normal.Mean,9.5+1.0/6,"typed resistance distribution");
@@ -88,6 +107,32 @@ class Program
         try { DamageMath.Expected(.5,.1,double.NaN,2); } catch(ArgumentOutOfRangeException) { invalidMean=true; }
         Equal(invalidMean?1:0,1,"NaN mean rejected");
         Console.WriteLine("PASS: " + assertions + " original math assertions");
+        {
+            long ms = 0;
+            int reads = 0;
+            var log = new System.Collections.Generic.List<string>();
+            var recorder = new CombatPreview.DiagnosticRecorder(log.Add, () => ms, "effect-audit");
+            var context = new CombatPreview.DiagnosticContext("actor", "target", "action", "turn", "scene", 0, "", false);
+            System.Collections.Generic.Dictionary<string, object>[] Collect()
+            {
+                reads++;
+                return System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Repeat(
+                    new System.Collections.Generic.Dictionary<string, object> { { "status", "unsupported" }, { "reason", "quoted \"source\"" } }, 49));
+            }
+            bool Write(string key) => recorder.RecordEffectSkips(context, "spell", key, Collect, false);
+            if (Write("a") || reads != 0) throw new Exception("disabled audit inspected sources");
+            recorder.Enabled = true;
+            if (!Write("a") || Write("a") || reads != 1 || !Write("b")) throw new Exception("audit deduplication");
+            ms = 60000;
+            if (!Write("a") || log.Count != 3) throw new Exception("audit expiry");
+            using var json = System.Text.Json.JsonDocument.Parse(log[0]);
+            var root = json.RootElement;
+            if (root.GetProperty("kind").GetString() != "effect-skipped" || !root.GetProperty("truncated").GetBoolean()
+                || root.GetProperty("effects").GetArrayLength() != 48) throw new Exception("bounded audit JSON");
+            Console.WriteLine("PASS: effect audit opt-in, lazy deduplication, expiry, bounded JSON");
+        }
+        AttackEffectTests.Run();
+        ActiveEffectIndexTests.Run();
         ContractTests.Run();
         BetaTests.Run();
         NativeDefenseTests.Run();

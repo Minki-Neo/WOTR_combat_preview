@@ -81,6 +81,28 @@ namespace CombatPreview
         }
     }
 
+    internal sealed class WeaponTraits
+    {
+        internal int ExtraEnhancement, Enhancement, EnhancementTotal, Materials, Alignment, Form, RealityMask;
+        internal int? Reality;
+        internal DamageKind? PrimaryKind;
+        internal bool Known = true, EnhancementTotalKnown = true;
+        internal readonly List<DamageComponentSnapshot> EnergyDice = new List<DamageComponentSnapshot>();
+        internal readonly List<string> Notes = new List<string>();
+
+        internal WeaponTraits ForDamageDefense(int? itemEnchantmentCost)
+            => new WeaponTraits {
+                ExtraEnhancement = ExtraEnhancement, Enhancement = Enhancement,
+                EnhancementTotal = checked(EnhancementTotal + itemEnchantmentCost.GetValueOrDefault()),
+                Materials = Materials, Alignment = Alignment, Form = Form,
+                Reality = Reality.HasValue ? Reality.Value | RealityMask : (int?)null,
+                RealityMask = RealityMask, PrimaryKind = PrimaryKind, Known = Known,
+                EnhancementTotalKnown = Known && itemEnchantmentCost.HasValue
+            };
+    }
+
+    internal enum WeaponDamageBranch { AnyHit, NormalHit, CriticalHit }
+
     public sealed class DamageComponentSnapshot
     {
         public DamageKind Kind { get; private set; }
@@ -88,18 +110,68 @@ namespace CombatPreview
         public int Sides { get; private set; }
         public int Bonus { get; private set; }
         public bool Multiplies { get; private set; }
+        internal WeaponDamageBranch WeaponBranch { get; }
+        internal bool OpeningAttackOnly { get; }
+        internal string FirstHitKey { get; }
+        internal bool FirstHitSpent { get; }
+        internal int HitCycleThreshold { get; private set; }
+        internal int HitCycleRank { get; private set; }
+
+        internal DamageComponentSnapshot WithHitCycle(int threshold, int initialRank)
+        {
+            var copy = (DamageComponentSnapshot)MemberwiseClone();
+            copy.HitCycleThreshold = threshold;
+            copy.HitCycleRank = initialRank;
+            return copy;
+        }
+        internal bool AppliesTo(WeaponDamageBranch branch, bool openingAttack = false)
+            => (!OpeningAttackOnly || openingAttack) && (WeaponBranch == WeaponDamageBranch.AnyHit || WeaponBranch == branch);
+        internal bool IgnoreReduction { get; }
+        internal bool IgnoreImmunities { get; }
+        internal bool PrimaryWeaponDamage { get; }
+        internal bool Precision { get; }
+        internal int Reality { get; }
+        internal int? EnhancementTotal { get; }
+        internal bool HasDefenseBypass => IgnoreReduction || IgnoreImmunities;
+        internal string FormulaStamp => Kind + ":" + Rolls + ":" + Sides + ":" + Bonus + ":" + Multiplies + ":" + IgnoreReduction + ":" + IgnoreImmunities + ":" + PrimaryWeaponDamage + ":" + Reality + ":" + EnhancementTotal + ":" + Precision + ":" + WeaponBranch + ":" + OpeningAttackOnly
+            + (FirstHitKey == null ? "" : ":" + FirstHitKey + ":" + FirstHitSpent)
+            + (HitCycleThreshold > 0 ? ":cycle:" + HitCycleThreshold + ":" + HitCycleRank : "");
         public bool BypassKnown { get; private set; }
         public IReadOnlyList<string> BypassTraits { get; private set; }
         public DamageComponentSnapshot(DamageTerm term, bool bypassKnown, IEnumerable<string> traits)
+            : this(term, bypassKnown, traits, null, null) { }
+
+        internal string SourceLabel { get; }
+        internal object SourceEvidence { get; }
+        internal string SourceStamp => SourceEvidence is IDictionary<string, object> source
+            && source.TryGetValue("instanceId", out var id) ? "/" + id : "";
+        internal DamageComponentSnapshot(DamageTerm term, bool bypassKnown, IEnumerable<string> traits, string sourceLabel,
+            object sourceEvidence, WeaponDamageBranch weaponBranch = WeaponDamageBranch.AnyHit, bool openingAttackOnly = false,
+            string firstHitKey = null, bool firstHitSpent = false)
         {
+            SourceLabel = sourceLabel; SourceEvidence = sourceEvidence; WeaponBranch = weaponBranch; OpeningAttackOnly = openingAttackOnly;
+            FirstHitKey = firstHitKey; FirstHitSpent = firstHitSpent;
             if (term == null) throw new ArgumentNullException("term");
             Kind = term.Kind; Rolls = term.Rolls; Sides = term.Sides; Bonus = term.Bonus; Multiplies = term.Multiplies;
+            IgnoreReduction = term.IgnoreReduction; IgnoreImmunities = term.IgnoreImmunities;
+            PrimaryWeaponDamage = term.PrimaryWeaponDamage; Reality = term.Reality; EnhancementTotal = term.EnhancementTotal;
+            Precision = term.Precision;
             BypassKnown = bypassKnown;
             var copy = (traits ?? new string[0]).ToArray();
             if (copy.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Empty bypass trait");
             BypassTraits = Array.AsReadOnly(copy);
         }
-        public DamageTerm ToTerm() { return new DamageTerm(Rolls, Sides, Bonus, Multiplies) { Kind = Kind }; }
+        internal DamageComponentSnapshot WithKind(DamageKind kind)
+        {
+            if (kind == Kind) return this;
+            var copy = (DamageComponentSnapshot)MemberwiseClone();
+            copy.Kind = kind;
+            return copy;
+        }
+
+        public DamageTerm ToTerm() { return new DamageTerm(Rolls, Sides, Bonus, Multiplies) {
+            Kind = Kind, IgnoreReduction = IgnoreReduction, IgnoreImmunities = IgnoreImmunities,
+            PrimaryWeaponDamage = PrimaryWeaponDamage, Reality = Reality, EnhancementTotal = EnhancementTotal, Precision = Precision }; }
     }
 
     // Mutable collection input is copied into the snapshot. Complete flags are

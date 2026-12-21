@@ -1,6 +1,17 @@
 using System;
 namespace CombatPreview
 {
+    [Flags]
+    internal enum D20CheckScope { None = 0, Attack = 1, Skill = 2, Save = 4, Resistance = 32, Concentration = 512, All = 639 }
+
+    internal static class D20CheckApplicability
+    {
+        // The defensive event has no matching flag. ModifyD20.CheckRule
+        // accepts it only through its early RuleType.All branch.
+        internal static bool Includes(D20CheckScope configured, D20CheckScope check)
+            => configured == D20CheckScope.All || (configured & check) != 0;
+    }
+
     // One d20 modifier as ModifyD20 sets it on a roll.
     class D20Modifier
     {
@@ -22,7 +33,18 @@ namespace CombatPreview
         public int Compare;
         public int CompareValue;
         internal string FactKey;
-        internal bool ConsumeWhenApplied, ConsumeOn20;
+        internal int Charges = 1;
+        internal bool ConsumeWhenApplied, ConsumeOn20, SimpleAttackConsumption;
+        internal bool AttackOnlySource, SaveOnlySource, ResistanceOnlySource;
+        internal D20CheckScope RollOnlySourceChecks;
+        internal bool SingleRollComponentSource;
+
+        internal D20Modifier WithCharges(int charges)
+        {
+            var copy = (D20Modifier)MemberwiseClone();
+            copy.Charges = charges;
+            return copy;
+        }
 
         // Whether the modifier applies to a roll whose first die is f (ModifyD20.ShouldReroll).
         internal bool Applies(int f, Func<int, bool> failed)

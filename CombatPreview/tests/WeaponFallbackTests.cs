@@ -10,6 +10,8 @@ static class WeaponFallbackTests
         Check(WeaponFallbackMath.AttributeDamage(-3, 1.5f) == -3, "negative ability damage is never multiplied");
         Check(WeaponFallbackMath.AttributeDamage(5, .5f) == 2, "positive fractional multiplier truncates");
         Check(WeaponFallbackMath.AttributeDamage(5, 1.5f) == 7, "positive two-handed scale truncates");
+        Check(WeaponFallbackMath.WithDamageAttribute(36, 17, true, false, false, true, false, false, null) == 61,
+            "sole natural bite applies 1.5 Strength instead of 1, +8 from modifier 17");
         Check(WeaponFallbackMath.SizeChange(3, true) == 1 && WeaponFallbackMath.SizeChange(-3, true) == -1,
             "ranged and melee size-change handlers use sign only");
         Check(WeaponFallbackMath.SizeChange(-2, false) == 2, "generic negative size handler reproduces Decrease(negative)");
@@ -35,6 +37,12 @@ static class WeaponFallbackTests
         Check(RuleBonusMath.Sum(terms) - active == 0, "pending weaker/equal typed effect does not get projected twice");
         terms[1].Value = 3;
         Check(RuleBonusMath.Sum(terms) - active == 2, "pending stronger typed bonus projects only its net increase");
+        Check(WeaponModelRules.MatchesTargetSize(4, 4, false, false, 5, 0)
+            && !WeaponModelRules.MatchesTargetSize(5, 4, false, false, 5, 0), "mounted size bonus applies only to matching size");
+        Check(WeaponModelRules.MatchesTargetSize(5, 4, true, false, 3, 0)
+            && !WeaponModelRules.MatchesTargetSize(3, 4, true, false, 3, 0), "minimum size includes larger targets only");
+        Check(WeaponModelRules.MatchesTargetSize(4, 0, false, true, 5, -1)
+            && !WeaponModelRules.MatchesTargetSize(5, 0, false, true, 5, -1), "relative size uses target minus attacker");
         Console.WriteLine("PASS: " + count + " weapon fallback / observed-gap assertions");
     }
 }

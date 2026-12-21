@@ -19,6 +19,23 @@ static class SpellEnergyScalingTests
         Near(SpellEnergyScaling.Combined(1, Math.Max(1.5, 1.5), .5).Value, .75, "duplicate energy vulnerability takes max, then durability multiplies");
         Check(SpellEnergyScaling.Combined(1.5, 1.5, 1) == null, "order-dependent mixed vulnerability is not guessed");
         Near(SpellEnergyScaling.Combined(1.5, 1, .5).Value, .75, "unambiguous swarm and durability remain supported");
+        var term = new Dictionary<string, object> {
+            ["targetDamageMultiplier"] = 1.0, ["targetVulnerability"] = 1.0, ["targetDurability"] = 1.0
+        };
+        var firstPacket = new SpellRollPart { Kind = DamageKind.Fire, Sides = 1, Bonus = 10, Vulnerability = SpellTargetScaling.Factor(term) };
+        var secondPacket = new SpellRollPart { Kind = DamageKind.Fire, Sides = 1, Bonus = 10, SharedRoll = 1,
+            Vulnerability = SpellTargetScaling.Factor(term, SpellEnergyScaling.Vulnerability(true)) };
+        var gain = SpellSequenceMath.Compute(new[] { firstPacket, secondPacket }, 1, 1, 1, 1, 100, 12);
+        Near(gain.ExpectedDamage, 25, "new vulnerability applies to the later packet only");
+        Near(gain.TemporaryHpLoss, 12, "both packets consume the same temporary HP");
+        Near(gain.HpLoss, 13, "the later packet carries the projected vulnerability to HP");
+        term["targetDamageMultiplier"] = 1.5;
+        firstPacket.Vulnerability = SpellTargetScaling.Factor(term);
+        secondPacket.Vulnerability = SpellTargetScaling.Factor(term, SpellEnergyScaling.Vulnerability(false));
+        var removal = SpellSequenceMath.Compute(new[] { firstPacket, secondPacket }, 1, 1, 1, 1, 100, 12);
+        Near(removal.ExpectedDamage, 25, "removal clears vulnerability only for damage after the removal");
+        term["targetVulnerability"] = 1.5;
+        Check(double.IsNaN(SpellTargetScaling.Factor(term, 1.5)), "an ambiguous projected handler order stays unresolved");
         var unknown = new Dictionary<string, object> { { "targetDamageMultiplier", null }, { "targetVulnerability", 1.5 } };
         double unavailable = SpellTargetScaling.Factor(unknown);
         Check(double.IsNaN(unavailable), "unknown new scaling cannot fall back to old vulnerability");

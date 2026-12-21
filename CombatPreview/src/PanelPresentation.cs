@@ -7,10 +7,24 @@ namespace CombatPreview
     // Presentation math only; no Unity/game objects, assets, event replay or RNG.
     public static class PanelPresentation
     {
+        internal static string CompactWeaponRow(BetaSnapshot snapshot, BetaRow row)
+        {
+            bool estimate = row.BasicHitEstimate || !snapshot.Input.PairObserved || snapshot.Input.ConcealmentMiss != 0 || snapshot.Input.MirrorImages > 0;
+            return "명중 " + (estimate ? "≈ " : "") + row.Hit.ToString("P0") + " · 기대 피해 "
+                + (row.AfterDefense?.Available == true ? (row.AfterDefense.Approximate || snapshot.Input.WeaponScope != null ? "≈ " : "") + Value(row.AfterDefense.Expected)
+                    : Value(row.ExpectedRaw) + " (방어 전)");
+        }
         public static string DiceLines(BetaInput input)
         {
-            return string.Join(" +\n", input.Components.Select(c => c.ToTerm().ToString().Replace("d", "D")
-                + (c.Kind == DamageKind.Physical ? "" : " (" + Kind(c.Kind) + ")")).ToArray());
+            bool opening = input.UsesOpeningAttackDamage(0);
+            return string.Join(" +\n", input.Components.Where(c => opening || !c.OpeningAttackOnly)
+                .Select(c => c.ToTerm().ToString().Replace("d", "D")
+                + (c.Kind == DamageKind.Physical ? "" : " (" + Kind(c.Kind) + ")")
+                + (c.OpeningAttackOnly ? " · 첫 공격 시" : "")
+                + (c.HitCycleThreshold > 0 ? " · 누적 명중 " + (c.HitCycleThreshold + 1) + "회마다"
+                    : c.FirstHitKey == null ? "" : " · 첫 명중 시")
+                + (c.WeaponBranch == WeaponDamageBranch.CriticalHit ? " · 치명타 시"
+                    : c.WeaponBranch == WeaponDamageBranch.NormalHit ? " · 일반 명중 시" : "")).ToArray());
         }
         static string Kind(DamageKind kind)
         {
@@ -21,6 +35,7 @@ namespace CombatPreview
                 case DamageKind.Electricity: return "전기";
                 case DamageKind.Acid: return "산성";
                 case DamageKind.Sonic: return "음파";
+                case DamageKind.Magic: return "마법";
                 case DamageKind.Force: return "역장";
                 case DamageKind.Unknown: return "유형 미확인";
                 default: return kind.ToString();
@@ -72,8 +87,13 @@ namespace CombatPreview
             string result = profile != null && profile.Complete && !profile.HasConsumablePool
                 ? "이 무기에 적용 DR " + applied : "이 무기에 적용 DR 미확인";
             if (profile != null && profile.Immunities.Contains(DamageKind.Physical)) result += " · 물리 피해 면역";
-            else if (profile?.PhysicalDecline < 1) result += " · 군체 물리 반감";
-            if (profile?.CriticalImmune == true) result += " · 치명타 면역";
+            else if (profile?.PhysicalDecline < 1) result += profile.GeneralPhysicalDecline ? " · 물리 피해 감소" : " · 군체 물리 반감";
+            if (profile?.CriticalDamageDisabledByDifficulty == true) result += " · 난이도 치명타 차단";
+            else if (profile?.CriticalImmunityBypassed == true) result += " · 치명타 면역 우회";
+            else if (profile?.WeaponCriticalThreats == CriticalThreatState.Unknown) result += " · 치명타 면역 우회 미확인";
+            else if (profile?.BlocksCriticalDamage == true) result += " · 치명타 면역";
+            else if (profile?.WeaponCriticalThreats == CriticalThreatState.Suppressed) result += " · 치명타 위협 차단";
+            if (profile?.CriticalDamageRule == CriticalDamageMode.Weak && !profile.BlocksCriticalDamage) result += " · 약화 치명타";
             if (profile?.PhysicalPool is (int Remaining, int PerHit) pool)
                 result += " · 물리 보호막 " + pool.Remaining + " (타격당 최대 " + pool.PerHit + ")";
             return evidence.Length == 0 ? result : string.Join(" · ", evidence) + " | " + result;
@@ -110,3 +130,4 @@ namespace CombatPreview
         }
     }
 }
+

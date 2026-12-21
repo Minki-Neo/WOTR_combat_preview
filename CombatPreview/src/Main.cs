@@ -36,6 +36,7 @@ namespace CombatPreview
         // Legacy prediction logging must never replay live rules.
         internal bool Logging => false;
         public bool LocalDiagnostics;
+        public bool TraceCombatSources;
         public bool CompareBeta = true;
         public bool BetaAlerts;
 
@@ -71,6 +72,7 @@ namespace CombatPreview
             {
                 if (!enabled) PreviewPerformance.Flush("mod-disabled");
                 Settings.Enabled = enabled && diagnosticsRegistered;
+                PenetrationSourceTrace.SetEnabled(Settings.Enabled && Settings.LocalDiagnostics && Settings.TraceCombatSources);
                 SyncRuleObservers();
                 if (!enabled) { Diagnostics?.Reset(); HoverChance.Invalidate(); }
                 return !enabled || diagnosticsRegistered;
@@ -98,6 +100,7 @@ namespace CombatPreview
                 diagnosticsRegistered = true;
                 Settings.Enabled = true;
                 SyncRuleObservers();
+                PenetrationSourceTrace.SetEnabled(Settings.LocalDiagnostics && Settings.TraceCombatSources);
             }
             catch (Exception e)
             {
@@ -149,8 +152,25 @@ namespace CombatPreview
             bool centered = GUILayout.Toggle(Settings.AnchorAboveActionBar, "하단 행동 막대 위 중앙 배치");
             if (centered != Settings.AnchorAboveActionBar) { Settings.AnchorAboveActionBar = centered; if (centered) Settings.AnchorLeft = false; }
             GUILayout.Label("게임 계산 결과와 지원된 예약 효과·양손 잡기·추가 공격을 반영합니다. DR/저항/면역은 지원된 정적 모델이며 소모형 보호막·특수 방어는 미확인입니다.");
-            bool localDiagnostics = GUILayout.Toggle(Settings.LocalDiagnostics, "Local passive attack diagnostics (no extra rules/dice; max 2 MiB)");
-            if (localDiagnostics != Settings.LocalDiagnostics) { Settings.LocalDiagnostics = localDiagnostics; Diagnostics?.Reset(); }
+            bool localDiagnostics = GUILayout.Toggle(Settings.LocalDiagnostics, "로컬 전투 진단 기록 (파일당 8 MiB, 이전 파일 1개 보관)");
+            if (localDiagnostics != Settings.LocalDiagnostics)
+            {
+                PreviewPerformance.Flush("local-diagnostics-setting-change");
+                Settings.LocalDiagnostics = localDiagnostics;
+                Diagnostics?.Reset();
+            }
+            if (localDiagnostics)
+            {
+                bool trace = GUILayout.Toggle(Settings.TraceCombatSources, "개발용 상세 출처 기록 (무기 피해·주문 관통)");
+                if (trace != Settings.TraceCombatSources)
+                {
+                    PreviewPerformance.Flush("source-trace-setting-change");
+                    Settings.TraceCombatSources = trace;
+                }
+            }
+            PenetrationSourceTrace.SetEnabled(Settings.Enabled && localDiagnostics && Settings.TraceCombatSources);
+            if (localDiagnostics && Settings.TraceCombatSources && !PenetrationSourceTrace.Installed)
+                GUILayout.Label("주문 관통 상세 추적 비활성 · 호환성 또는 설치 오류 로그 확인");
             GUILayout.Label("베타 차이 기록: " + BetaRuntime.DifferenceCount + " | 기대 피해와 한 번의 무작위 피해는 불일치로 판정하지 않습니다.");
             if ((Settings.LocalDiagnostics || Settings.ShowOnHover && Settings.CompareBeta) && Diagnostics != null) GUILayout.Label(Diagnostics.Status);
             Settings.PanelDetails = GUILayout.Toggle(Settings.PanelDetails, "미리보기 상세 계산 표시");

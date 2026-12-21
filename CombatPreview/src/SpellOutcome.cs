@@ -41,6 +41,7 @@ namespace CombatPreview
 
         internal static List<string> DescribeSingleSave(List<SpellCheckRecord> checks, Dictionary<string, object> metadata)
         {
+            if (metadata.ContainsKey("hasEntryAndSameTypeFollowUp")) return null;
             if (!metadata.TryGetValue("spellDamage", out var raw) || !(raw is Dictionary<string, object> model)
                 || !Equals(model["deliveryCount"], 1) || !Equals(model["scanTruncated"], false)
                 || !(model["terms"] is List<Dictionary<string, object>> terms) || terms.Count != 1)
@@ -57,17 +58,17 @@ namespace CombatPreview
             var attacks = checks.Where(check => check.Kind == "attack" && check.Status != "NotIdentified").Take(2).ToArray();
             if (attacks.Length > 1) return null;
             var sr = checks.FirstOrDefault(check => check.Kind == "sr");
-            bool checksSr = sr != null && sr.Status != "NotRequired" && sr.Status != "NoRegisteredSR";
+            bool checksSr = sr != null && sr.Status != "NotRequired" && sr.Status != "NoRegisteredSR" && sr.Status != "Bypassed";
             double? penetration = checksSr ? sr.Probability : 1;
             double? hit = attacks.Length == 1 ? attacks[0].Probability : 1;
             double? failure = saves[0].Probability;
             string save = SpellLethalPreview.SaveLabel(saves[0].Type);
             string stages = (attacks.Length == 1 ? "명중 " + SpellLethalPreview.Percent(hit) + "  ·  " : "")
-                + (checksSr ? "SR 관통 " + SpellLethalPreview.Percent(penetration) + "  ·  " : "")
+                + (sr?.Status == "Immune" ? "주문 면역  ·  " : checksSr ? "SR 관통 " + SpellLethalPreview.Percent(penetration) + "  ·  " : "")
                 + save + " 실패 " + SpellLethalPreview.Percent(failure);
             var outcomes = new List<SpellOutcome>();
             if (attacks.Length == 1) outcomes.Add(new SpellOutcome("빗나감", 1 - hit, "피해 없음"));
-            if (checksSr) outcomes.Add(new SpellOutcome("SR 차단", SpellDamageMath.Through(hit, 1 - penetration), "피해 없음"));
+            if (checksSr) outcomes.Add(new SpellOutcome(sr.Status == "Immune" ? "주문 면역" : "SR 차단", SpellDamageMath.Through(hit, 1 - penetration), "피해 없음"));
             var gate = SpellDamageMath.Through(hit, penetration);
             string formula = term["formula"] as string ?? "피해 주사위 미확인";
             var inputs = term.TryGetValue("probabilityInputs", out var data) ? data as Dictionary<string, object> : null;

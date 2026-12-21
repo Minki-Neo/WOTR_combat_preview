@@ -16,7 +16,19 @@ namespace CombatPreview
     internal static class SpellParameterReader
     {
         internal sealed class ReadResult
-        { internal bool Available; internal int Dc, Level, RankBonus; internal string Reason; }
+        {
+            internal bool Available;
+            internal int Dc, Level, RankBonus;
+            internal string Reason;
+            internal int? ConcentrationBase, ConcentrationSpellLevel;
+            internal readonly List<string> Omitted = new List<string>();
+            internal bool Partial => Omitted.Count > 0;
+            internal void Omit(object fact, object component, string reason)
+            {
+                Omitted.Add(reason);
+                EffectAudit.Skip(fact, component, "spell-parameters", reason, "partial");
+            }
+        }
         internal sealed class SchoolInputs
         {
             internal object[] Features;
@@ -67,13 +79,23 @@ namespace CombatPreview
             || type == typeof(IncreaseSpellSchoolDC) || type == typeof(SpellFocusParametrized)
             || type == typeof(AddCasterLevelForSpellbook) || type == typeof(IncreaseSpellSpellbookDC)
             || type == typeof(IncreaseSpellSchoolCasterLevel) || type == typeof(IncreaseSpellDC)
-            || type == typeof(IncreaseSpellDescriptorDC) || type == typeof(ReplaceAbilitiesStat)
+            || type == typeof(IncreaseSpellDescriptorDC) || type == typeof(IncreaseSpellDescriptorCasterLevel) || type == typeof(ReplaceAbilitiesStat)
             || type == typeof(ExpandedArsenalMagicSchools)
             || type == typeof(SpellSpecializationParametrized) || type == typeof(SchoolMasteryParametrized)
-            || type == typeof(ArcaneBloodlineArcana) || type == typeof(ConcentrationBonus)
-            // These handlers only change concentration, not the DC/CL/rank/meta
-            // values retained by this cache, even when they query nearby allies.
-            || type == typeof(ConcentrationBonusOnArmorType) || type == typeof(AlliedSpellcaster) || type == typeof(ShieldedCaster);
+            || type == typeof(ArcaneBloodlineArcana) || SpellConcentrationReader.IsBonusHandler(type);
+        static bool IsUnrelatedClassBinding(object component, AbilityData ability)
+        {
+            if (component?.GetType() == typeof(ReplaceCasterLevelOfAbility))
+            {
+                var reference = CombatFields.Read(component, "m_Spell");
+                return CombatFields.ReferenceGuid(reference).HasValue && !CombatFields.Reference(reference, ability.Blueprint);
+            }
+            if (component?.GetType() == typeof(BindAbilitiesToClass) &&
+                CombatFields.Read(component, "m_Abilites") is IEnumerable references)
+                return !references.Cast<object>().Any(reference => CombatFields.Reference(reference, ability.Blueprint));
+            return false;
+        }
+
         static AbilityParams InheritedParameters(AbilityData ability)
         {
             var fact = CombatFields.Read(ability, "m_Fact");
@@ -95,7 +117,8 @@ namespace CombatPreview
             return sources.ToArray();
         }
         internal static string Source(AbilityData ability) => ItemSpellParameterReader.Item(ability) != null ? "readonly-item-parameters" : InheritedParameters(ability) != null
-            ? "inherited-source-parameters" : "readonly-parameter-model";
+            ? "inherited-source-parameters" : BlueprintSpellParameterReader.Calculator(ability) != null ? "readonly-blueprint-parameters"
+            : ability.ConvertedFrom != null ? "readonly-converted-parameters" : "readonly-parameter-model";
         static AbilityParams ContextParameters(object fact) => ContextParameterRules.Read(CombatFields.Read(fact, "m_Context"), CombatFields.Read) as AbilityParams;
         internal static string DependencyStamp(AbilityData ability, UnitEntityData caster)
         {
@@ -111,12 +134,20 @@ namespace CombatPreview
                 || CombatFields.Read(ability, "m_ConvertedFrom") != null || ability.Blueprint.ComponentsArray.Any(component =>
                 component is ContextAbilityParamsCalculator || component is ContextSetAbilityParams);
             var contextDependencies = new List<string>();
+            var calculator = BlueprintSpellParameterReader.Calculator(ability);
+            if (calculator != null && BlueprintSpellParameterReader.TryRead(calculator, caster, out var stat, out var cl, out var sl, out var modifier))
+                contextDependencies.Add("blueprint-parameters:" + stat + ":" + cl + ":" + sl + ":" + modifier);
+            if (CombatFields.Read(ability, "m_ConvertedFrom") != null)
+                contextDependencies.Add("converted-command-level:" + SpellCommandLevelReader.Read(ability, caster));
+            if (caster.Get<UnitPartSpellFool>() != null)
+                contextDependencies.Add("spell-fool-capstone:" + SpellFoolCheckReader.CapstoneApplies(ability, caster));
             foreach (var fact in caster.Facts.List.Where(fact => fact.Active))
             foreach (var runtime in fact.Components)
             {
                 var component = CombatFields.Component(runtime);
                 if (component != null && CombatFields.Bool(runtime, "<IsSubscribedOnEventBus>k__BackingField")
-                    && IsHandler(component.GetType()) && !Stable(component.GetType())) strict = true;
+                    && IsHandler(component.GetType()) && !Stable(component.GetType())
+                    && !IsUnrelatedClassBinding(component, ability)) strict = true;
                 if (component?.GetType() == typeof(MetamagicRodMechanics))
                     contextDependencies.Add("rod-swift:" + RodMetamagicReader.SwiftState(caster));
                 if (component?.GetType() == typeof(Kingmaker.UnitLogic.Buffs.Components.NegativeLevelComponent)
@@ -147,23 +178,51 @@ namespace CombatPreview
         internal static bool TryRead(AbilityData ability, UnitEntityData caster, Metamagic meta,
             out int dc, out int level, out int rankBonus, out string reason)
         {
+            var result = Read(ability, caster, meta);
+            dc = result.Dc; level = result.Level; rankBonus = result.RankBonus;
+            reason = result.Reason ?? (result.Partial ? string.Join("; ", result.Omitted) : null);
+            return result.Available && !result.Partial;
+        }
+        internal static ReadResult Read(AbilityData ability, UnitEntityData caster, Metamagic meta)
+        {
             var key = (ability, caster, meta);
             if (!ScopedReadMemo<(AbilityData, UnitEntityData, Metamagic), ReadResult>.TryGet(key, out var result))
             {
                 result = new ReadResult();
-                result.Available = TryReadCore(ability, caster, meta, out result.Dc, out result.Level, out result.RankBonus, out result.Reason);
+                result.Available = TryReadCore(ability, caster, meta, out result.Dc, out result.Level, out result.RankBonus, out result.Reason, result);
                 ScopedReadMemo<(AbilityData, UnitEntityData, Metamagic), ReadResult>.Put(key, result);
             }
-            dc = result.Dc; level = result.Level; rankBonus = result.RankBonus; reason = result.Reason; return result.Available;
+            return result;
         }
+        static int? ReadCastingAttribute(UnitEntityData caster, string stat)
+        {
+            switch (stat)
+            {
+                case "Strength": case "Dexterity": case "Constitution":
+                case "Intelligence": case "Wisdom": case "Charisma":
+                    return BetaReader.AbilityModifier(caster, stat);
+                case "BaseAttackBonus":
+                    return CombatFields.CachedStat(caster.Stats.BaseAttackBonus);
+                default:
+                    return null;
+            }
+        }
+
         static bool TryReadCore(AbilityData ability, UnitEntityData caster, Metamagic meta,
-            out int dc, out int level, out int rankBonus, out string reason)
+            out int dc, out int level, out int rankBonus, out string reason, ReadResult details)
         {
             dc = level = rankBonus = 0; reason = null;
             if (ItemSpellParameterReader.Item(ability) != null)
-                return ItemSpellParameterReader.TryRead(ability, caster, out dc, out level, out _, out _, out reason);
-            if (!AutoMetamagicReader.Resolve(ability, caster, meta, out meta, out _, out reason)) return false;
-            if (!RodMetamagicReader.Resolve(ability, caster, meta, out meta, out _, out _, out reason)) return false;
+            {
+                bool available = ItemSpellParameterReader.TryRead(ability, caster, out dc, out level, out _, out _, out reason, allowPartial: true);
+                if (available && reason != null) details.Omit(null, null, reason);
+                return available;
+            }
+            EffectAudit.Evaluate("spell-parameters");
+            if (!AutoMetamagicReader.Resolve(ability, caster, meta, out meta, out _, out var autoReason))
+                details.Omit(null, null, autoReason ?? "AutoMetamagicUnavailable");
+            if (!RodMetamagicReader.Resolve(ability, caster, meta, out meta, out _, out _, out var rodReason))
+                details.Omit(null, null, rodReason ?? "RodMetamagicUnavailable");
             var inherited = InheritedParameters(ability);
             if (inherited != null)
             {
@@ -172,34 +231,56 @@ namespace CombatPreview
                 dc = inherited.DC; level = inherited.CasterLevel; rankBonus = inherited.RankBonus; return true;
             }
             var book = SpellCasterLevelReader.Book(ability, caster);
-            var baseLevel = SpellCasterLevelReader.Read(ability, caster);
-            if (book == null || !baseLevel.HasValue || ability.MagicHackData != null || caster.IsPlayersEnemy || caster.Get<UnitPartSpellFool>() != null
-                || ability.Blueprint.ComponentsArray.Any(component => component is ContextAbilityParamsCalculator || component is ContextSetAbilityParams))
+            var calculator = BlueprintSpellParameterReader.Calculator(ability);
+            if (ability.MagicHackData != null || caster.IsPlayersEnemy ||
+                ability.Blueprint.ComponentsArray.Any(component => component is ContextSetAbilityParams))
             { reason = "SpecialOrUnresolvedParameterSource"; return false; }
+            string bookStat = book?.Blueprint.CastingAttribute.ToString() ?? "Charisma";
+            string castingStat = bookStat;
+            int? calculatorLevel = null, calculatorSpellLevel = null, calculatorAttribute = null;
+            if (calculator != null)
+            {
+                if (!BlueprintSpellParameterReader.TryRead(calculator, caster, out var stat, out calculatorLevel, out calculatorSpellLevel, out calculatorAttribute))
+                { reason = "UnsupportedBlueprintParameterCalculator"; return false; }
+                castingStat = ability.Blueprint.IsDomainAbility && caster.State.Features.DomainsByIntelligenceFeature
+                    ? "Intelligence" : stat.ToString();
+            }
+            else if (book == null)
+            { reason = "SpecialOrUnresolvedParameterSource"; return false; }
+            int? nativeBaseLevel = book == null ? Math.Max(1, caster.Progression.CharacterLevel) : SpellCasterLevelReader.ReadBook(book, caster);
+            int? baseLevel = calculator != null ? calculatorLevel ?? nativeBaseLevel : SpellCasterLevelReader.Read(ability, caster);
+            if (!baseLevel.HasValue) { reason = "CasterLevelUnavailable"; return false; }
             if (CombatFields.Read(CombatFields.Read(ability, "m_Fact"), "<SourceItem>k__BackingField") != null)
             { reason = "ItemParameters"; return false; }
-            if (CombatFields.Read(ability, "m_Fact") != null || CombatFields.Read(ability, "m_ConvertedFrom") != null)
+            bool converted = CombatFields.Read(ability, "m_ConvertedFrom") != null;
+            if ((!converted && calculator == null && CombatFields.Read(ability, "m_Fact") != null) ||
+                ability.Fact?.OverrideParams != null)
             { reason = "InheritedOrOverriddenParameters"; return false; }
-            var ranks = CombatFields.Read(book, "m_KnownSpellLevels") as IDictionary;
-            int? spellLevel = CombatFields.Read(ability, "<SpellLevelInSpellbook>k__BackingField") as int?;
-            if (!spellLevel.HasValue && ranks?[ability.Blueprint] is IEnumerable<int> levels && levels.Any()) spellLevel = levels.First();
-            if (CombatFields.Read(ability, "m_OverrideSpellLevel") is int replaced) spellLevel = replaced;
-            if (!spellLevel.HasValue || spellLevel < 0) { reason = "SpellLevelUnavailable"; return false; }
-            if (!new[] { "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma" }.Contains(book.Blueprint.CastingAttribute.ToString())
-                && !(CombatFields.Read(ability, "<OverrideCasterModifier>k__BackingField") is int))
+            int? commandLevel = SpellCommandLevelReader.Read(ability, caster);
+            int? fixedSpellLevel = calculator == null ? ability.OverrideSpellLevel : calculatorSpellLevel;
+            if ((!commandLevel.HasValue || commandLevel < 0) && !fixedSpellLevel.HasValue)
+            { reason = "SpellLevelUnavailable"; return false; }
+            int? explicitModifier = calculator == null ? ability.OverrideCasterModifier : calculatorAttribute;
+            int? selectedAttribute = ReadCastingAttribute(caster, castingStat);
+            if (!selectedAttribute.HasValue && !explicitModifier.HasValue)
             { reason = "CastingAttributeUnavailable"; return false; }
             var metaData = CombatFields.Read(ability, "<MetamagicData>k__BackingField");
             int heighten = (meta & Metamagic.Heighten) != 0 ? CombatFields.Int(metaData, "<HeightenLevel>k__BackingField") : 0;
-            // Known spell levels exclude the slot cost; RuleCalculateAbilityParams
-            // subtracts that cost again before adding Heighten.
-            int effectiveSpellLevel = spellLevel.Value + heighten;
-            if (CombatFields.Read(ability, "m_OverrideSpellLevel") is int overridden)
-                effectiveSpellLevel = overridden;
-            int attribute = CombatFields.Read(ability, "<OverrideCasterModifier>k__BackingField") is int modifier ? modifier
-                : BetaReader.AbilityModifier(caster, book.Blueprint.CastingAttribute.ToString());
+            int slotCost = CombatFields.Int(metaData, "<SpellLevelCost>k__BackingField");
+            int? ruleSpellLevel = commandLevel >= 0 ? SpellParameterRules.EffectiveLevel(commandLevel.Value, slotCost, heighten) : (int?)null;
+            int effectiveSpellLevel = fixedSpellLevel ?? ruleSpellLevel.Value;
+            int attribute = explicitModifier ?? selectedAttribute.Value;
             int baseDc = 10 + effectiveSpellLevel + (CombatFields.Int(book, "m_Type") == 2 ? caster.Progression.MythicLevel : attribute);
-            if (CombatFields.Read(ability, "<OverrideDC>k__BackingField") is int replacement) baseDc = replacement;
+            int? explicitDc = calculator == null ? ability.OverrideDC : null;
+            if (explicitDc.HasValue) baseDc = explicitDc.Value;
             var dcBonuses = new List<ProjectedModifier>(); var clBonuses = new List<ProjectedModifier>();
+            if (SpellFoolCheckReader.CapstoneApplies(ability, caster))
+            {
+                // The active unit part registers both bonuses as UntypedStackable on RuleCalculateAbilityParams.
+                var bonus = new ProjectedModifier { Value = 2, Descriptor = (int)ModifierDescriptor.UntypedStackable, Stacks = true };
+                dcBonuses.Add(bonus);
+                clBonuses.Add(bonus);
+            }
             var schoolInputs = ReadSchools(caster);
             string replacementStat = null;
             ContextParameterSnapshot? contextReplacement = null;
@@ -207,161 +288,177 @@ namespace CombatPreview
             foreach (var runtime in fact.Components)
             {
                 var component = CombatFields.Component(runtime);
-                if (component == null || !CombatFields.Bool(runtime, "<IsSubscribedOnEventBus>k__BackingField") || !IsHandler(component.GetType())) continue;
-                int value = 0; ModifierDescriptor descriptor = (ModifierDescriptor)25; bool cl = false;
-                if (component.GetType() == typeof(Kingmaker.UnitLogic.Buffs.Components.NegativeLevelComponent))
+                if (component == null || !CombatFields.Bool(runtime, "<IsSubscribedOnEventBus>k__BackingField") || !IsHandler(component.GetType())
+                    || IsUnrelatedClassBinding(component, ability)) continue;
+                try
                 {
-                    if (!(CombatFields.Read(CombatFields.Read(runtime, "m_Data"), "Count") is int count) || count < 0)
-                    { reason = "NegativeLevelCountUnavailable"; return false; }
-                    value = -count; cl = true; descriptor = (ModifierDescriptor)25;
-                }
-                else if (component.GetType() == typeof(AddCasterLevel)) { var rule = (AddCasterLevel)component; value = rule.Bonus; descriptor = rule.Descriptor; cl = true; }
-                else if (component.GetType() == typeof(AddCasterLevelForAbility))
-                { var rule = (AddCasterLevelForAbility)component; if (!CombatFields.Reference(CombatFields.Read(rule, "m_Spell"), ability.Blueprint)) continue; value = rule.Bonus; descriptor = rule.Descriptor; cl = true; }
-                else if (component.GetType() == typeof(AddCasterLevelForSpellbook))
-                {
-                    var rule = (AddCasterLevelForSpellbook)component;
-                    if (!(CombatFields.Read(rule, "m_Spellbooks") is IEnumerable books) || !books.Cast<object>().Any(reference => CombatFields.Reference(reference, book.Blueprint))) continue;
-                    value = rule.Bonus; descriptor = rule.Descriptor; cl = true;
-                }
-                else if (component.GetType() == typeof(IncreaseCasterLevel))
-                { var rule = (IncreaseCasterLevel)component; if (!CombatFields.Scalar(rule.Value, fact, out value)) { reason = "DynamicCasterLevel"; return false; } descriptor = rule.Descriptor; cl = true; }
-                else if (component.GetType() == typeof(IncreaseAllSpellsDC))
-                { var rule = (IncreaseAllSpellsDC)component; if (!CombatFields.Scalar(rule.Value, fact, out value)) { reason = "DynamicDC"; return false; } descriptor = rule.Descriptor; }
-                else if (component.GetType() == typeof(IncreaseSpellDescriptorDC))
-                {
-                    var rule = (IncreaseSpellDescriptorDC)component;
-                    var spellDescriptor = ability.Blueprint.ComponentsArray.OfType<SpellDescriptorComponent>().FirstOrDefault();
-                    if (spellDescriptor == null) continue;
-                    // The engine's replacement helper calls FixNullErrors and can
-                    // mutate its part. Never call it from a read-only preview.
-                    if (spellDescriptor.Descriptor.Value.IsElementalDescriptor() && caster.Get<UnitPartChangeSpellElementalDamage>() != null)
-                    { reason = "ElementalDescriptorReplacement"; return false; }
-                    if (!SpellParameterRules.DescriptorMatches((ulong)spellDescriptor.Descriptor.Value, (ulong)rule.Descriptor.Value)) continue;
-                    value = rule.BonusDC; descriptor = rule.ModifierDescriptor;
-                }
-                else if (component.GetType() == typeof(ReplaceAbilitiesStat))
-                {
-                    var rule = (ReplaceAbilitiesStat)component;
-                    if (!(CombatFields.Read(rule, "m_Ability") is IEnumerable abilities)
-                        || !abilities.Cast<object>().Any(reference => CombatFields.Reference(reference, ability.Blueprint))) continue;
-                    // Explicit caster modifier wins over ReplaceStat in OnTrigger.
-                    if (CombatFields.Read(ability, "<OverrideCasterModifier>k__BackingField") is int) continue;
-                    if (ability.Blueprint.IsDomainAbility) { reason = "ReplacementDomainStat"; return false; }
-                    if (!SpellParameterRules.TrySelectStat(ref replacementStat, rule.Stat.ToString()))
-                    { reason = "ConflictingOrUnsupportedReplacementStat"; return false; }
-                    continue;
-                }
-                else if (component.GetType() == typeof(IncreaseSpellDC))
-                {
-                    var rule = (IncreaseSpellDC)component;
-                    if (CombatFields.Bool(rule, "m_AllMagicHackSpells")) continue; // this fallback excludes magic hacks
-                    var reference = CombatFields.Read(rule, "m_Spell");
-                    if (reference != null && !CombatFields.Reference(reference, ability.Blueprint)) continue;
-                    value = rule.HalfMythicRank ? caster.Progression.MythicLevel / 2 : rule.BonusDC;
-                    if (rule.UseContextBonus && CombatFields.Read(fact, "m_Context") != null && !CombatFields.Scalar(rule.Value, fact, out value))
-                    { reason = "DynamicSpellDC"; return false; }
-                    descriptor = rule.Descriptor;
-                }
-                else if (component.GetType() == typeof(IncreaseSpellSchoolDC))
-                { var rule = (IncreaseSpellSchoolDC)component; if (rule.School != SpellSchool.None && rule.School != ability.SpellSchool) continue; value = rule.BonusDC; descriptor = rule.Descriptor; }
-                else if (component.GetType() == typeof(IncreaseSpellSchoolCasterLevel))
-                { var rule = (IncreaseSpellSchoolCasterLevel)component; if (rule.School != SpellSchool.None && rule.School != ability.SpellSchool) continue; value = rule.BonusLevel; descriptor = rule.Descriptor; cl = true; }
-                else if (component.GetType() == typeof(IncreaseSpellSpellbookDC))
-                {
-                    var rule = (IncreaseSpellSpellbookDC)component;
-                    if (!(CombatFields.Read(rule, "m_Spellbooks") is IEnumerable books) || !books.Cast<object>().Any(reference => CombatFields.Reference(reference, book.Blueprint))) continue;
-                    value = rule.BonusDC; descriptor = rule.Descriptor;
-                }
-                else if (component.GetType() == typeof(SpellFocusParametrized))
-                {
-                    var rule = (SpellFocusParametrized)component;
-                    if (!schoolInputs.Complete) { reason = "ExpandedSchoolEntriesUnavailable"; return false; }
-                    if (schoolInputs.Expanded.Contains((int)ability.SpellSchool) || School(fact) != ability.SpellSchool) continue;
-                    value = FocusBonus(fact, rule, schoolInputs); descriptor = rule.Descriptor;
-                }
-                else if (component.GetType() == typeof(SchoolMasteryParametrized))
-                {
-                    if (!schoolInputs.Complete) { reason = "ExpandedSchoolEntriesUnavailable"; return false; }
-                    if (schoolInputs.Expanded.Contains((int)ability.SpellSchool) || School(fact) != ability.SpellSchool) continue;
-                    value = 1; cl = true;
-                }
-                else if (component.GetType() == typeof(ExpandedArsenalMagicSchools))
-                {
-                    if (!schoolInputs.Complete) { reason = "ExpandedSchoolEntriesUnavailable"; return false; }
-                    int school = (int)ability.SpellSchool;
-                    if (school == 0 || !schoolInputs.Expanded.Contains(school)) continue;
-                    var focusSources = new List<(int School, int Bonus)>();
-                    var masterySources = new List<(int School, int Bonus)>();
-                    foreach (var feature in schoolInputs.Features)
+                    int value = 0; ModifierDescriptor descriptor = (ModifierDescriptor)25; bool cl = false;
+                    if (component.GetType() == typeof(Kingmaker.UnitLogic.Buffs.Components.NegativeLevelComponent))
                     {
-                        var donor = School(feature);
-                        if (!donor.HasValue || donor.Value == ability.SpellSchool) continue;
-                        bool Matches(string field) => CombatFields.Read(component, field) is IEnumerable references
-                            && references.Cast<object>().Any(reference => CombatFields.Reference(reference, CombatFields.Blueprint(feature)));
-                        var components = (CombatFields.Blueprint(feature) as Kingmaker.Blueprints.BlueprintScriptableObject)?.ComponentsArray;
-                        if (Matches("m_Focuses"))
-                        {
-                            var focus = components?.OfType<SpellFocusParametrized>().FirstOrDefault();
-                            if (focus == null || focus.GetType() != typeof(SpellFocusParametrized))
-                            { reason = "ExpandedFocusDefinitionUnavailable"; return false; }
-                            // GetBonusDC reads Param from the current runtime
-                            // event context (the arsenal fact), not its donor.
-                            focusSources.Add(((int)donor.Value, FocusBonus(fact, focus, schoolInputs)));
-                        }
-                        if (Matches("m_SchoolMastery"))
-                        {
-                            var mastery = components?.OfType<SchoolMasteryParametrized>().FirstOrDefault();
-                            if (mastery == null || mastery.GetType() != typeof(SchoolMasteryParametrized))
-                            { reason = "ExpandedMasteryDefinitionUnavailable"; return false; }
-                            masterySources.Add(((int)donor.Value, 1));
-                        }
+                        if (!(CombatFields.Read(CombatFields.Read(runtime, "m_Data"), "Count") is int count) || count < 0)
+                        { details.Omit(fact, component, "NegativeLevelCountUnavailable"); continue; }
+                        value = -count; cl = true; descriptor = (ModifierDescriptor)25;
                     }
-                    dcBonuses.Add(new ProjectedModifier { Value = SpellSchoolMath.Transfer(school, focusSources), Descriptor = 25, Stacks = true });
-                    clBonuses.Add(new ProjectedModifier { Value = SpellSchoolMath.Transfer(school, masterySources), Descriptor = 25, Stacks = true });
-                    continue;
+                    else if (component.GetType() == typeof(AddCasterLevel)) { var rule = (AddCasterLevel)component; value = rule.Bonus; descriptor = rule.Descriptor; cl = true; }
+                    else if (component.GetType() == typeof(AddCasterLevelForAbility))
+                    { var rule = (AddCasterLevelForAbility)component; if (!CombatFields.Reference(CombatFields.Read(rule, "m_Spell"), ability.Blueprint)) continue; value = rule.Bonus; descriptor = rule.Descriptor; cl = true; }
+                    else if (component.GetType() == typeof(AddCasterLevelForSpellbook))
+                    {
+                        var rule = (AddCasterLevelForSpellbook)component;
+                        if (!(CombatFields.Read(rule, "m_Spellbooks") is IEnumerable books) || !books.Cast<object>().Any(reference => CombatFields.Reference(reference, book?.Blueprint))) continue;
+                        value = rule.Bonus; descriptor = rule.Descriptor; cl = true;
+                    }
+                    else if (component.GetType() == typeof(IncreaseCasterLevel))
+                    { var rule = (IncreaseCasterLevel)component; if (!CombatFields.Scalar(rule.Value, fact, out value)) { details.Omit(fact, component, "DynamicCasterLevel"); continue; } descriptor = rule.Descriptor; cl = true; }
+                    else if (component.GetType() == typeof(IncreaseAllSpellsDC))
+                    { var rule = (IncreaseAllSpellsDC)component; if (!CombatFields.Scalar(rule.Value, fact, out value)) { details.Omit(fact, component, "DynamicDC"); continue; } descriptor = rule.Descriptor; }
+                    else if (component.GetType() == typeof(IncreaseSpellDescriptorDC) || component.GetType() == typeof(IncreaseSpellDescriptorCasterLevel))
+                    {
+                        var dcRule = component as IncreaseSpellDescriptorDC;
+                        var levelRule = component as IncreaseSpellDescriptorCasterLevel;
+                        if (levelRule != null && levelRule.SpellsOnly && book == null) continue;
+                        var spellDescriptor = ability.Blueprint.ComponentsArray.OfType<SpellDescriptorComponent>().FirstOrDefault();
+                        if (spellDescriptor == null) continue;
+                        // The engine's replacement helper calls FixNullErrors and can
+                        // mutate its part. Never call it from a read-only preview.
+                        if (spellDescriptor.Descriptor.Value.IsElementalDescriptor() && caster.Get<UnitPartChangeSpellElementalDamage>() != null)
+                        { details.Omit(fact, component, "ElementalDescriptorReplacement"); continue; }
+                        var checkedDescriptor = dcRule != null ? dcRule.Descriptor : levelRule.Descriptor;
+                        if (!SpellParameterRules.DescriptorMatches((ulong)spellDescriptor.Descriptor.Value, (ulong)checkedDescriptor.Value)) continue;
+                        cl = levelRule != null;
+                        value = cl ? levelRule.BonusCasterLevel : dcRule.BonusDC;
+                        descriptor = cl ? levelRule.ModifierDescriptor : dcRule.ModifierDescriptor;
+                        if (cl) EffectAudit.Decide(fact, component, "spell-parameters", new EffectDecision(EffectDisposition.Applied, value));
+                    }
+                    else if (component.GetType() == typeof(ReplaceAbilitiesStat))
+                    {
+                        var rule = (ReplaceAbilitiesStat)component;
+                        if (!(CombatFields.Read(rule, "m_Ability") is IEnumerable abilities)
+                            || !abilities.Cast<object>().Any(reference => CombatFields.Reference(reference, ability.Blueprint))) continue;
+                        // Explicit caster modifier wins over ReplaceStat in OnTrigger.
+                        if (explicitModifier.HasValue) continue;
+                        if (ability.Blueprint.IsDomainAbility) { details.Omit(fact, component, "ReplacementDomainStat"); continue; }
+                        if (!SpellParameterRules.TrySelectStat(ref replacementStat, rule.Stat.ToString()))
+                        { details.Omit(fact, component, "ConflictingOrUnsupportedReplacementStat"); continue; }
+                        continue;
+                    }
+                    else if (component.GetType() == typeof(IncreaseSpellDC))
+                    {
+                        var rule = (IncreaseSpellDC)component;
+                        if (CombatFields.Bool(rule, "m_AllMagicHackSpells")) continue; // this fallback excludes magic hacks
+                        var reference = CombatFields.Read(rule, "m_Spell");
+                        if (reference != null && !CombatFields.Reference(reference, ability.Blueprint)) continue;
+                        value = rule.HalfMythicRank ? caster.Progression.MythicLevel / 2 : rule.BonusDC;
+                        if (rule.UseContextBonus && CombatFields.Read(fact, "m_Context") != null && !CombatFields.Scalar(rule.Value, fact, out value))
+                        { details.Omit(fact, component, "DynamicSpellDC"); continue; }
+                        descriptor = rule.Descriptor;
+                    }
+                    else if (component.GetType() == typeof(IncreaseSpellSchoolDC))
+                    { var rule = (IncreaseSpellSchoolDC)component; if (rule.School != SpellSchool.None && rule.School != ability.SpellSchool) continue; value = rule.BonusDC; descriptor = rule.Descriptor; }
+                    else if (component.GetType() == typeof(IncreaseSpellSchoolCasterLevel))
+                    { var rule = (IncreaseSpellSchoolCasterLevel)component; if (rule.School != SpellSchool.None && rule.School != ability.SpellSchool) continue; value = rule.BonusLevel; descriptor = rule.Descriptor; cl = true; }
+                    else if (component.GetType() == typeof(IncreaseSpellSpellbookDC))
+                    {
+                        var rule = (IncreaseSpellSpellbookDC)component;
+                        if (!(CombatFields.Read(rule, "m_Spellbooks") is IEnumerable books) || !books.Cast<object>().Any(reference => CombatFields.Reference(reference, book?.Blueprint))) continue;
+                        value = rule.BonusDC; descriptor = rule.Descriptor;
+                    }
+                    else if (component.GetType() == typeof(SpellFocusParametrized))
+                    {
+                        var rule = (SpellFocusParametrized)component;
+                        if (!schoolInputs.Complete) { details.Omit(fact, component, "ExpandedSchoolEntriesUnavailable"); continue; }
+                        if (schoolInputs.Expanded.Contains((int)ability.SpellSchool) || School(fact) != ability.SpellSchool) continue;
+                        value = FocusBonus(fact, rule, schoolInputs); descriptor = rule.Descriptor;
+                    }
+                    else if (component.GetType() == typeof(SchoolMasteryParametrized))
+                    {
+                        if (!schoolInputs.Complete) { details.Omit(fact, component, "ExpandedSchoolEntriesUnavailable"); continue; }
+                        if (schoolInputs.Expanded.Contains((int)ability.SpellSchool) || School(fact) != ability.SpellSchool) continue;
+                        value = 1; cl = true;
+                    }
+                    else if (component.GetType() == typeof(ExpandedArsenalMagicSchools))
+                    {
+                        if (!schoolInputs.Complete) { details.Omit(fact, component, "ExpandedSchoolEntriesUnavailable"); continue; }
+                        int school = (int)ability.SpellSchool;
+                        if (school == 0 || !schoolInputs.Expanded.Contains(school)) continue;
+                        var focusSources = new List<(int School, int Bonus)>();
+                        var masterySources = new List<(int School, int Bonus)>();
+                        foreach (var feature in schoolInputs.Features)
+                        {
+                            var donor = School(feature);
+                            if (!donor.HasValue || donor.Value == ability.SpellSchool) continue;
+                            bool Matches(string field) => CombatFields.Read(component, field) is IEnumerable references
+                                && references.Cast<object>().Any(reference => CombatFields.Reference(reference, CombatFields.Blueprint(feature)));
+                            var components = (CombatFields.Blueprint(feature) as Kingmaker.Blueprints.BlueprintScriptableObject)?.ComponentsArray;
+                            if (Matches("m_Focuses"))
+                            {
+                                var focus = components?.OfType<SpellFocusParametrized>().FirstOrDefault();
+                                if (focus == null || focus.GetType() != typeof(SpellFocusParametrized))
+                                { details.Omit(fact, component, "ExpandedFocusDefinitionUnavailable"); continue; }
+                                // GetBonusDC reads Param from the current runtime
+                                // event context (the arsenal fact), not its donor.
+                                focusSources.Add(((int)donor.Value, FocusBonus(fact, focus, schoolInputs)));
+                            }
+                            if (Matches("m_SchoolMastery"))
+                            {
+                                var mastery = components?.OfType<SchoolMasteryParametrized>().FirstOrDefault();
+                                if (mastery == null || mastery.GetType() != typeof(SchoolMasteryParametrized))
+                                { details.Omit(fact, component, "ExpandedMasteryDefinitionUnavailable"); continue; }
+                                masterySources.Add(((int)donor.Value, 1));
+                            }
+                        }
+                        dcBonuses.Add(new ProjectedModifier { Value = SpellSchoolMath.Transfer(school, focusSources), Descriptor = 25, Stacks = true });
+                        clBonuses.Add(new ProjectedModifier { Value = SpellSchoolMath.Transfer(school, masterySources), Descriptor = 25, Stacks = true });
+                        continue;
+                    }
+                    else if (component.GetType() == typeof(SpellSpecializationParametrized))
+                    {
+                        var selected = CombatFields.Read(CombatFields.Read(fact, "<Param>k__BackingField"), "Blueprint");
+                        if (selected == null || !ReferenceEquals(selected, ability.Blueprint)
+                            && !CombatFields.Reference(CombatFields.Read(ability.Blueprint, "m_Parent"), selected)) continue;
+                        value = 2; cl = true;
+                    }
+                    else if (component.GetType() == typeof(ReplaceAbilityParamsWithContext))
+                    {
+                        if (!CombatFields.Reference(CombatFields.Read(component, "m_Ability"), ability.Blueprint)) continue;
+                        var parameters = ContextParameters(fact);
+                        if (parameters == null || !ContextParameterRules.Merge(ref contextReplacement, new ContextParameterSnapshot {
+                            Dc = parameters.DC, Level = parameters.CasterLevel, SpellLevel = parameters.SpellLevel,
+                            Metamagic = (int)parameters.Metamagic }, (int)meta))
+                        { details.Omit(fact, component, "ContextParametersMissingConflictingOrNewMetamagic"); continue; }
+                        continue;
+                    }
+                    else if (component.GetType() == typeof(ArcaneBloodlineArcana))
+                    { if ((int)ability.Blueprint.Type != 0 || meta == 0 || (meta & Metamagic.Heighten) != 0) continue; value = 1; }
+                    else if (component.GetType() == typeof(MetamagicRodMechanics) || component.GetType() == typeof(AutoMetamagic)) continue; // Resolved before numeric DC/CL calculation.
+                    else if (SpellConcentrationReader.IsBonusHandler(component.GetType())) continue;
+                    else { details.Omit(fact, component, "UnhandledParameterHandler:" + component.GetType().Name); continue; }
+                    (cl ? clBonuses : dcBonuses).Add(new ProjectedModifier { Value = value, Descriptor = (int)descriptor, Stacks = descriptor.IsStackable() });
                 }
-                else if (component.GetType() == typeof(SpellSpecializationParametrized))
+                catch (Exception e)
                 {
-                    var selected = CombatFields.Read(CombatFields.Read(fact, "<Param>k__BackingField"), "Blueprint");
-                    if (selected == null || !ReferenceEquals(selected, ability.Blueprint)
-                        && !CombatFields.Reference(CombatFields.Read(ability.Blueprint, "m_Parent"), selected)) continue;
-                    value = 2; cl = true;
+                    details.Omit(fact, component, "ParameterHandlerReadFailed:" + component.GetType().Name + "/" + e.GetType().Name);
                 }
-                else if (component.GetType() == typeof(ReplaceAbilityParamsWithContext))
-                {
-                    if (!CombatFields.Reference(CombatFields.Read(component, "m_Ability"), ability.Blueprint)) continue;
-                    var parameters = ContextParameters(fact);
-                    if (parameters == null || !ContextParameterRules.Merge(ref contextReplacement, new ContextParameterSnapshot {
-                        Dc = parameters.DC, Level = parameters.CasterLevel, SpellLevel = parameters.SpellLevel,
-                        Metamagic = (int)parameters.Metamagic }, (int)meta))
-                    { reason = "ContextParametersMissingConflictingOrNewMetamagic"; return false; }
-                    continue;
-                }
-                else if (component.GetType() == typeof(ArcaneBloodlineArcana))
-                { if ((int)ability.Blueprint.Type != 0 || meta == 0 || (meta & Metamagic.Heighten) != 0) continue; value = 1; }
-                else if (component.GetType() == typeof(MetamagicRodMechanics) || component.GetType() == typeof(AutoMetamagic)) continue; // Resolved before numeric DC/CL calculation.
-                else if (component.GetType() == typeof(ConcentrationBonus) || component.GetType() == typeof(ConcentrationBonusOnArmorType)
-                    || component.GetType() == typeof(AlliedSpellcaster) || component.GetType() == typeof(ShieldedCaster)) continue;
-                else { reason = "UnhandledParameterHandler:" + component.GetType().Name; return false; }
-                (cl ? clBonuses : dcBonuses).Add(new ProjectedModifier { Value = value, Descriptor = (int)descriptor, Stacks = descriptor.IsStackable() });
             }
             if (replacementStat != null && CombatFields.Int(book, "m_Type") != 2
-                && !(CombatFields.Read(ability, "<OverrideDC>k__BackingField") is int))
+                && !explicitDc.HasValue)
             {
-                int replacementAttribute;
-                if (replacementStat == "BaseAttackBonus")
-                {
-                    var cached = CombatFields.CachedStat(caster.Stats.BaseAttackBonus);
-                    if (!cached.HasValue) { reason = "ReplacementStatUnavailable"; return false; }
-                    replacementAttribute = cached.Value;
-                }
-                else replacementAttribute = BetaReader.AbilityModifier(caster, replacementStat);
-                baseDc = checked(baseDc - attribute + replacementAttribute);
+                int? replacementAttribute = ReadCastingAttribute(caster, replacementStat);
+                if (!replacementAttribute.HasValue) details.Omit(null, null, "ReplacementStatUnavailable");
+                else baseDc = checked(baseDc - attribute + replacementAttribute.Value);
             }
             rankBonus = RuleBonusMath.Sum(clBonuses);
-            dc = checked((contextReplacement?.Dc ?? baseDc) + (ability.IgnoreDCBonuses ? 0 : RuleBonusMath.Sum(dcBonuses)));
-            level = checked((contextReplacement?.Level ?? baseLevel.Value) + rankBonus);
+            dc = checked((contextReplacement?.Dc ?? baseDc) + (calculator == null && ability.IgnoreDCBonuses ? 0 : RuleBonusMath.Sum(dcBonuses)));
+            level = SpellParameterRules.CasterLevel(contextReplacement?.Level ?? baseLevel.Value, rankBonus);
+            var bookAttribute = ReadCastingAttribute(caster, bookStat);
+            if (!details.Partial && ruleSpellLevel.HasValue && bookAttribute.HasValue && contextReplacement == null &&
+                replacementStat == null && nativeBaseLevel.HasValue)
+            {
+                // The two concentration rules construct RuleCalculateAbilityParams directly. The
+                // replacements installed by AbilityData.CalculateParams affect delivery only.
+                details.ConcentrationSpellLevel = ruleSpellLevel;
+                details.ConcentrationBase = checked(SpellParameterRules.CasterLevel(nativeBaseLevel.Value, rankBonus) + bookAttribute.Value);
+            }
             return true;
         }
     }

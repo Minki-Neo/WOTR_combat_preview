@@ -13,6 +13,23 @@ static class SpellOutcomePresentationTests
         => new Dictionary<string, object> { { "path", path }, { "chancePerCast", chance }, { "damage", effect }, { "hpLossIfReached", hp } };
     public static void Run()
     {
+        var immune = SpellOutcomePresentation.Build(new Dictionary<string, object> { { "stagedOutcome", new Dictionary<string, object>() } },
+            new[] { new SpellCheckRecord { Kind = "sr", Status = "Immune", Probability = 0 } });
+        Check(immune.Rows.Count == 1 && immune.Rows[0].Path == "주문 면역" && immune.Rows[0].Chance == 1
+            && immune.Rows[0].ExpectedHpLoss == 0, "immune lethal target never reaches saves");
+        // Nenio scenario: persistent fourth-level spell, prepared in slot six;
+        // slot eight can have two Heighten levels or other metamagic costs.
+        var saveRolls = new D20RollModel();
+        double Lethal(int dc) => SpellDamageMath.InstantDeathChance(.8,
+            saveRolls.SaveFailure(15, dc, true), saveRolls.SaveFailure(19, dc, true));
+        // At DC 29, one will die fails on 1..13 and one fortitude die on 1..9.
+        // With Persistent, success requires both dice to pass each save.
+        Near(Lethal(29), .8 * (1 - 7 * 7 / 400.0) * (1 - 11 * 11 / 400.0), "slot six and slot eight with unchanged DC");
+        Near(Lethal(31), .8 * (1 - 5 * 5 / 400.0) * (1 - 9 * 9 / 400.0), "slot eight with two additional Heighten levels");
+        Check(SpellOutcomePresentation.Chance(Lethal(29)) != SpellOutcomePresentation.Chance(Lethal(31)),
+            "same target with unsaturated saves shows the Heighten difference");
+        Check(SpellOutcomePresentation.Chance(.10155375) == "~10.16%"
+            && SpellOutcomePresentation.Chance(.1018815625) == "~10.19%", "render distinct small lethal chance differences");
         var checks = new List<SpellCheckRecord>();
         var metadata = new Dictionary<string, object> { { "spellOutcomes", new[] {
             Outcome("SR 차단", .2, "피해 없음", 0), Outcome("의지 성공", .32, "피해 없음", 0),
@@ -25,6 +42,14 @@ static class SpellOutcomePresentationTests
         Near(table.Rows[3].ExpectedHpLoss.Value, 3.024, "damage branch contribution uses its final probability, not the conditional save chance");
         Check(table.Rows[2].Lethal && !table.Rows[3].Lethal, "instant death can be visually distinguished from dice damage");
         Check(table.Rows[3].EffectText.Contains("3D6"), "damage dice remain visible");
+        var castGate = new Dictionary<string, object> { { "pass", .5d } };
+        metadata["castResistanceCheck"] = castGate;
+        table = SpellOutcomePresentation.Build(metadata, checks);
+        Check(table.Rows.Count == 5 && table.Rows[0].Path == "시전 실패" && table.Rows[0].Chance == .5,
+            "one cast failure branch precedes resistance, saves and death");
+        Near(table.Rows.Sum(row => row.Chance.Value), 1, "one shared cast gate conserves probability");
+        Near(table.Rows[3].ExpectedHpLoss.Value, 9.6, "lethal HP contribution is scaled once");
+        metadata.Remove("castResistanceCheck");
         metadata["spellOutcomes"] = new[] { Outcome("내성 실패", null, "멍해짐 시도"), Outcome("불가능한 분기", 0, "3D6") };
         table = SpellOutcomePresentation.Build(metadata, checks);
         Check(table.Rows[0].ChanceText == "—" && table.Rows[1].ChanceText == "~0%", "unknown and zero chance stay distinct");
@@ -63,6 +88,15 @@ static class SpellOutcomePresentationTests
         Near(table.Rows[1].Chance.Value, .14, "SR blocked probability includes reaching SR after hit");
         Near(table.Rows[2].Chance.Value, .56, "ray damage outcome includes hit and SR gates");
         Check(table.Rows[2].ExpectedHpLoss == null, "whole-spell mean is not distributed arbitrarily across rays");
+        direct["castResistanceCheck"] = castGate;
+        table = SpellOutcomePresentation.Build(direct, attacks);
+        Check(table.Rows.Count == 3 && table.Note.Contains("시전 판정 통과") && table.Rows[2].Chance == .7 * .8,
+            "multi-delivery odds remain conditional on the common cast");
+        castGate["pass"] = 0d;
+        table = SpellOutcomePresentation.Build(direct, attacks);
+        Check(table.Rows.Count == 1 && table.Rows[0].Path == "시전 실패" && table.Rows[0].Chance == 1,
+            "certain cast failure never displays a delivery as reachable");
+        direct.Remove("castResistanceCheck");
         attacks[0].MirrorImages = 2;
         table = SpellOutcomePresentation.Build(direct, attacks);
         Check(table.ProbabilityHeading == "첫 타격 확률" && table.Note.Contains("후속"), "mirror depletion is not advertised as a constant per-ray probability");
@@ -84,6 +118,17 @@ static class SpellOutcomePresentationTests
             Near(table.Rows.Sum(row => row.Chance.Value), 1, "actual logged per-cast branches keep total probability");
             Check(table.Rows.Any(row => row.Lethal) && table.Rows.Any(row => row.Effect.Contains("3D6")), "actual lethal/damage alternatives remain visible");
             Check(table.ChecksCaption.Contains("도달 시"), "second save is explicitly conditional in the stage caption");
+            var saves = new[] { new SpellCheckRecord { Kind = "save", Type = "Will", Threshold = 30 },
+                new SpellCheckRecord { Kind = "save", Type = "Fortitude", Threshold = 30 } };
+            var before = SpellOutcomePresentation.Build(source, saves);
+            foreach (var save in saves) save.Threshold = 31;
+            var after = SpellOutcomePresentation.Build(source, saves);
+            Check(before.ChecksCaption.Contains("의지 DC 30") && after.ChecksCaption.Contains("인내 DC 31")
+                && before.Rows[2].ChanceText == after.Rows[2].ChanceText, "different DCs stay visible even when probabilities match");
+            var dice = new D20RollModel();
+            Near(dice.SaveFailure(10, 30, true), dice.SaveFailure(10, 31, true), "only natural 20 succeeds at either Will DC");
+            Near(dice.SaveFailure(29, 30, true), dice.SaveFailure(29, 31, true), "only natural 1 fails at either Fortitude DC");
+            Check(dice.SaveFailure(29, 32, true) > dice.SaveFailure(29, 31, true), "the odds change when natural 2 starts failing");
             Check(table.Rows.All(row => row.ExpectedHpLoss == null || row.ExpectedHpLoss == 0), "legacy log without per-branch HP does not invent contributions");
         }
         Console.WriteLine("PASS: " + assertions + " spell outcome table/actual-log presentation assertions");

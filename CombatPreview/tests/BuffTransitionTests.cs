@@ -135,6 +135,105 @@ static class BuffTransitionTests
         Check(ProjectedStatMath.Project(20, new ProjectedModifier[0], new[] { adjustedModifier,
             new ProjectedModifier { Value = 4, Descriptor = 25, Stacks = true, Source = replacement.Token } }, ranked.Removed) == 24,
             "replacement drops the old pending modifier and uses the new context value");
+        Check(SupportedCombatRules.EnergyResistanceAmount(10, 3, 2) == 60, "elemental resistance multiplies magnitude, multiplier and fact rank");
+        Check(SupportedCombatRules.EnergyResistanceAmount(int.MaxValue, 2, 2) == -1, "overflowing projected resistance remains unavailable");
+        var initialDefense = new DefenseProfile();
+        SupportedCombatRules.AddEnergyResistance(initialDefense, DamageKind.Fire, 10, order: 0);
+        var projectedDefense = new DefenseProfile();
+        SupportedCombatRules.AddEnergyResistance(projectedDefense, DamageKind.Fire, 10, order: 0);
+        SupportedCombatRules.AddEnergyResistance(projectedDefense, DamageKind.Fire,
+            SupportedCombatRules.EnergyResistanceAmount(10, 1, 2));
+        CheckDamageDisplay(projectedDefense, 24, 14, "new resistance changes only the second damage action");
+        CheckDamageDisplay(projectedDefense, 24, 14, "the same defenses reach the mean recovery", recoverMean: true);
+        SupportedCombatRules.AddEnergyImmunity(projectedDefense, DamageKind.Fire);
+        CheckDamageDisplay(projectedDefense, 17, 7, "new immunity changes only the second damage action");
+
+        void CheckDamageDisplay(DefenseProfile secondDefense, double expectedDamage, double expectedMainLoss, string message,
+            bool recoverMean = false)
+        {
+            var parts = new[] {
+                new SpellRollPart { Kind = DamageKind.Fire, Sides = 1, Bonus = 27 }.WithDefense(initialDefense),
+                new SpellRollPart { Kind = DamageKind.Fire, Sides = 1, Bonus = 27 }.WithDefense(secondDefense)
+            };
+            var (sequence, mean) = SpellBranchMath.Damage(parts, 100, 10, 0, supported: true,
+                poolOnlyIncomplete: recoverMean, allowFixedApproximation: recoverMean);
+            if (recoverMean) Check(sequence?.Approximate == true, "fixture uses mean recovery");
+            var metadata = new System.Collections.Generic.Dictionary<string, object> {
+                { "directDamageNoAttackRoll", true },
+                { "branchPreview", SpellBranchMath.Projection(sequence?.HpLoss, sequence?.TemporaryHpLoss, mean) }
+            };
+            var damage = SpellDisplayEstimate.Read(metadata, null);
+            HealthProjectionSelection.SpellDisplay(metadata, 100, 100, 10, damage, recoverMean,
+                out var mainLoss, out var temporaryLoss);
+            Check(damage.Source == "branchPreview" && damage.Damage == expectedDamage, message + " (displayed damage)");
+            Check(mainLoss == expectedMainLoss && temporaryLoss == 10, message + " (displayed main/temporary HP)");
+        }
+
+        Check(SpellDamageMath.Rank(7, "MultiplyByModifier", 0, 12, null, 120) == 84
+            && SpellDamageMath.Rank(15, "MultiplyByModifier", 0, 12, null, 120) == 120,
+            "installed protection rank configuration scales by twelve and caps at one hundred twenty");
+        var protectionLedger = new ProjectedBuffLedger();
+        var protection = protectionLedger.Add("protection", "caster");
+        int order = protectionLedger.RegisterDefense();
+        var alternate = protectionLedger.Copy();
+        protection.MayBeDepleted = true;
+        Check(!alternate.Find(protection.Token).MayBeDepleted, "another branch keeps its own possible depletion state");
+        protectionLedger.RemoveToken(protection.Token);
+        var reapplied = protectionLedger.Add("protection", "caster");
+        int newOrder = protectionLedger.RegisterDefense();
+        Check(reapplied.Token != protection.Token && order >= SupportedCombatRules.LiveDefenseOrderLimit && newOrder > order
+            && alternate.RegisterDefense() == newOrder, "a new pool appends after live chunks and a reapplication receives a fresh order");
+
+        var none = new DefenseProfile();
+        var pool = new DefenseProfile();
+        var replacementPool = new DefenseProfile();
+        SupportedCombatRules.AddEnergyResistance(pool, DamageKind.Fire, 20, order, 20);
+        SupportedCombatRules.AddEnergyResistance(replacementPool, DamageKind.Fire, 20, newOrder, 20);
+        Check(pool.HasConsumablePool, "projected protection uses the shared consumable defense input");
+        CheckPoolDisplay(16, 6, Fire(none), Fire(pool), Fire(pool));
+        CheckPoolDisplay(28, 18, Fire(pool), Fire(none), Fire(replacementPool), Fire(replacementPool), Fire(none));
+
+        var equalEarlierResistance = new DefenseProfile();
+        SupportedCombatRules.AddEnergyResistance(equalEarlierResistance, DamageKind.Fire, 20, order: 0);
+        SupportedCombatRules.AddEnergyResistance(equalEarlierResistance, DamageKind.Fire, 20, order, 20);
+        CheckPoolDisplay(0, 0, Fire(equalEarlierResistance), Fire(pool, 18));
+
+        SpellRollPart Fire(DefenseProfile defense, int damage = 12)
+            => new SpellRollPart { Kind = DamageKind.Fire, Sides = 1, Bonus = damage }.WithDefense(defense);
+        void CheckPoolDisplay(double damage, double hpLoss, params SpellRollPart[] parts)
+        {
+            var (sequence, mean) = SpellBranchMath.Damage(parts, 100, 10, 0, supported: true,
+                poolOnlyIncomplete: false, allowFixedApproximation: false);
+            var displayed = new System.Collections.Generic.Dictionary<string, object> {
+                { "directDamageNoAttackRoll", true },
+                { "branchPreview", SpellBranchMath.Projection(sequence?.HpLoss, sequence?.TemporaryHpLoss, mean) }
+            };
+            var estimate = SpellDisplayEstimate.Read(displayed, null);
+            HealthProjectionSelection.SpellDisplay(displayed, 100, 100, 10, estimate, false, out var mainLoss, out var temporaryLoss);
+            Check(sequence?.Approximate == false && estimate.Source == "branchPreview" && estimate.Damage == damage
+                && mainLoss == hpLoss && temporaryLoss == Math.Min(10, damage),
+                "pool availability, registration order and remaining budget reach exact damage and HP display");
+        }
+
+        var rankInput = new ProjectedBuffLedger();
+        rankInput.Seed("first-copy", "rank-source", "caster-a", 3);
+        rankInput.Seed("second-copy", "rank-source", "caster-b", 2, active: false);
+        rankInput.Seed("unrelated-copy", "other-source", "caster-a", 6);
+        Check(rankInput.TotalRankAfter("rank-source", 5) == 5,
+            "fact rank retains all engine matches, including inactive instances");
+        var unchangedBranch = rankInput.Copy();
+        rankInput.RemoveFirst("rank-source", "caster-a", rankOnly: true);
+        var thirdCopy = rankInput.Add("rank-source", "caster-c");
+        Check(rankInput.TotalRankAfter("rank-source", 5) == 5,
+            "losing one rank and receiving a separate rank-one buff balance each other");
+        rankInput.RemoveToken("second-copy");
+        Check(rankInput.TotalRankAfter("rank-source", 5) == 3,
+            "removing a matching instance subtracts its original rank");
+        rankInput.RemoveToken(thirdCopy.Token);
+        Check(rankInput.TotalRankAfter("rank-source", 5) == 2,
+            "an added then removed instance contributes no residual rank");
+        Check(unchangedBranch.TotalRankAfter("rank-source", 5) == 5 && rankInput.TotalRankAfter("other-source", 6) == 6,
+            "a branch and an unrelated fact keep their own rank totals");
         Console.WriteLine("PASS: " + assertions + " buff transition/removal/identity assertions");
     }
 }

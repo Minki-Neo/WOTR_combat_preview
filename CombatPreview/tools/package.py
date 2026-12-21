@@ -4,22 +4,28 @@ import json
 from pathlib import Path
 import subprocess
 import zipfile
+from check_attack_migration import check
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--game-dir', type=Path)
 parser.add_argument('--managed-dir', type=Path)
 parser.add_argument('--umm-dir', type=Path)
+parser.add_argument('--no-restore', action='store_true', help='Use the previously restored build dependencies')
 args = parser.parse_args()
 if not args.game_dir and not args.managed_dir:
     parser.error('Provide --game-dir or --managed-dir with your installed game references')
 root = Path(__file__).resolve().parents[1]
+check(root)
 managed = args.managed_dir or args.game_dir / 'Wrath_Data' / 'Managed'
 umm = args.umm_dir or managed / 'UnityModManager'
 for path in [managed/'Assembly-CSharp.dll', managed/'0Harmony.dll', umm/'UnityModManager.dll']:
     if not path.is_file():
         parser.error(f'Missing reference: {path}')
-subprocess.run(['dotnet', 'build', 'CombatPreview.csproj', '-c', 'Release',
-                f'-p:ManagedDir={managed.resolve()}', f'-p:UmmDir={umm.resolve()}'], cwd=root, check=True)
+build = ['dotnet', 'build', 'CombatPreview.csproj', '-c', 'Release',
+         f'-p:ManagedDir={managed.resolve()}', f'-p:UmmDir={umm.resolve()}']
+if args.no_restore:
+    build.append('--no-restore')
+subprocess.run(build, cwd=root, check=True)
 info = json.loads((root/'Info.json').read_text())
 files = {
     'CombatPreview.dll': root/'bin/Release/net472/CombatPreview.dll',

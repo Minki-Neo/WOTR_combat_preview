@@ -40,15 +40,15 @@ namespace CombatPreview
             if (CombatFields.Read(caster.Stats.BonusCasterLevel, "<ModifiedValue>k__BackingField") is int bonus) level += bonus;
             return Math.Max(1, level);
         }
-        internal static Spellbook Book(AbilityData ability, UnitEntityData caster)
+        internal static Spellbook Book(AbilityData ability, UnitEntityData caster, bool includeOverride = true)
         {
-            var book = CombatFields.Read(ability, "<OverrideSpellbook>k__BackingField") as Spellbook
-                ?? CombatFields.Read(ability, "m_CachedSpellbook") as Spellbook;
+            var book = includeOverride ? CombatFields.Read(ability, "<OverrideSpellbook>k__BackingField") as Spellbook : null;
+            book ??= CombatFields.Read(ability, "m_CachedSpellbook") as Spellbook;
             var blueprint = CombatFields.Read(ability, "m_SpellbookBlueprint");
             if (book == null && blueprint != null && CombatFields.Read(caster.Descriptor, "m_Spellbooks") is IDictionary books)
                 foreach (DictionaryEntry entry in books)
                     if (entry.Value is Spellbook candidate && ReferenceEquals(candidate.Blueprint, blueprint)) { book = candidate; break; }
-            return book;
+            return book ?? ability.Fact?.Spellbook;
         }
     }
 }

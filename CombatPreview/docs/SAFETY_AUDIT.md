@@ -12,6 +12,8 @@
 
 > Current 0.3.0: legacy replay remains blocked. A separate opt-in read-only basic-weapon partial model is described in the final section. Earlier blanket hover-block statements describe 0.2.x.
 
+> Allied spell penetration uses the installed game's target-range and geometry query. This enumerates existing units and reads the obstacle grid with its read lock and thread-local segment scratch list. It checks existing fact-manager lists and does not invoke the original event handler or resolve a Blueprint reference via Get. A synchronous hover-batch memo is discarded before the next callback.
+
 # State mutation audit — 0.2.1
 
 Date: 2026-11-01 (Asia/Seoul). Static inspection and compiled source only; no in-game preservation claim.
@@ -194,6 +196,12 @@ MainAttacks/PenalizedAttacks/Flawless fields, and stores a copied pattern for<=1
 position/HP/fact/BAB identity. Native patterns override the known-component fallback; they are never added
 on top of it. Natural per-slot modeling remains separate. Arrays are defensively copied and capped at24rows.
 No rule is constructed or triggered. Installation rollback/removal remains owner-only and unverified in game.
+
+The full-attack reader also observes the existing `RuleCalculateAttacksCountLimbs.OnTrigger` with an owner-scoped postfix.
+It copies bounded counts from both hand results and matches the limb slots to existing item references. It rejects filtered or
+forced contexts and checks current equipment identity before using limb counts. The hover path reconstructs strike order from
+those counts without invoking `UnitAttack.EnumerateFullAttack`. Active Shifter grab effects can change counts after OnTrigger.
+Those cases retain a partial estimate and diagnostic instead of treating the snapshot as final.
 
 Static energy type and physical bypass flags are copied into defense evidence; cached reduction and registered
 immunity are not promoted into a complete effective-defense model. No ByPassed/Apply/CalcValue/SpendPool or

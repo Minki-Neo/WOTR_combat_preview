@@ -1,5 +1,35 @@
 # 로컬 진단 사용법 — 0.5.61
 
+## 0.5.103 로그 후속 진단
+
+공격 연결은 실제 규칙 객체 발견 여부(`ruleObjectMatched`), 계획 무기 인스턴스와 일치 여부(`planWeaponId`, `actualWeaponId`, `planWeaponMatched`), 계획·실제 페널티(`planAttackPenalty`, `attackPenalty`, `planPenaltyMatched`)를 기록한다. `null`은 판독 불가 또는 미확정이다. `exactRuleIdentity`의 기존 판정 조건은 유지한다.
+
+개발용 상세 출처 기록을 켜면 `damageComponents[].sourceFact`에서 적용된 추가 피해의 출처를 확인할 수 있다. 표식 피해는 `firstHitMark`에서 피해 Blueprint와 표식 출처를 확인한다. 해석을 완료하지 못한 경로는 `effect-skipped`의 `weapon-damage` 단계에 남긴다.
+
+`performance-window.settings.traceCombatSources`로 상세 출처 기록 상태를 구별한다. `capture-input` 안의 `weapon-additional-damage`, 캐시 재생성 시 `weapon-model-build`, `weapon-health-distribution`, `preview-log`, `panel-OnGUI`를 비교한다. 중첩 단계 시간은 서로 더하지 않는다. 같은 DLL MVID·게임 설정에서 첫 대상과 반복 갱신, 상세 출처 기록 켬·끔을 각각 비교한다.
+
+버전 번호가 같은 빌드를 구별하려면 분석기에 --expected-version, --expected-mvid, --require-runtime을 함께 넘긴다. 최신 세션의 DLL 식별자가 다르면 검증을 거절한다. --runtime-evidence를 함께 넘기면 해당 DLL의 세션별 공격 행·피해·체력·프레임 표본만 확인할 수 있다. 표본 없음이나 이전 DLL 세션을 검증 결과에 포함하지 않는다. weaponDamageSourceReview는 정확히 연결된 행에서 화염처럼 타격마다 붙는 피해의 출처 인스턴스와 기본 피해식을 대조한다. 첫 명중 표식은 임시 피해 효과의 Blueprint로 연결한다. 같은 공격 굴림에서 같은 공격자·대상·무기에 귀속된 피해 이벤트를 묶는다. 다중사격 화살마다 같은 화염 성분이 보이면 출처 일치를 공격 굴림당 한 번 센다. 한 번 소모되는 표식이 같은 묶음에서 중복 관측되면 별도로 검토한다. 피해식이 확보된 동일 공격에서 실제 출처 Blueprint가 미리보기의 성분과 표식 어디에도 없으면 observedSourceMissingFromRetainedPreview로 집계한다. 후속 발동이나 출처 메타데이터 누락도 이 집계에 포함될 수 있으므로 개별 사례는 추가 검토가 필요하다. 연결된 행이 서로 다르거나 관련 피해 기록이 누락됐으면 해당 관측 범위를 미확정으로 남긴다.
+
+분석기의 windowsByPreviewActivity는 DLL 식별자, 상세 출처 기록 상태, 대상 미리보기 계산 단계의 유무로 성능 창을 집계한다. 프레임 카운트는 창 전체의 게임 프레임을 포함한다. 같은 창에 느린 프레임과 미리보기 호출이 있어도 둘 사이의 인과는 확인되지 않는다. attackAssociationReview의 exactABMatch·exactACMatch 및 차이 수는 실제 비교된 필드와 정확히 연결된 행을 기준으로 집계한다.
+
+공격 행 연결 v3의 planSlotMatched는 게임이 실제 규칙에 기록한 슬롯과 명령 행 슬롯의 동일성을 나타낸다. planWeaponSource는 EngineBoundSlot 또는 CachedSlot이다. 앞선 행의 무기를 확인할 수 없으면 CommandPlanWeaponOrdinalUnavailable로 기록해 추정 순번을 쓰지 않는다.
+
+idle-panel-fast-path 빌드는 스타일을 처음 한 번 준비하고, 이후 대상이나 경고가 없으면 패널 그리기와 해당 구간 계측을 건너뛴다. ui-style-init는 실제 초기화 시도만, panel-OnGUI는 패널 처리 경로에 진입한 호출만 측정한다. 모드 업데이트와 전체 프레임 계측은 계속된다. 이전 빌드와 비교할 때 호출 범위가 바뀐 패널 구간의 건수를 프레임 시간 개선으로 해석하지 않는다. 행동을 표시할 수 있는 턴의 경계에서 캐시를 초기화해 전투 밖에서 읽은 관측값을 재사용하지 않는다.
+
+추가 피해의 weaponBranch는 일반 명중·치명타·조건 없는 명중 중 적용 범위를 나타낸다. 실제 피해의 weaponHitBranch는 강화 방어로 무효화된 치명타를 일반 명중으로 기록한다. 분석기는 같은 공격 굴림의 공격·피해 기록이 분기에 대해 서로 다르면 비교를 보류한다. 수동 방어 설정의 로그와 패널은 동일한 계산을 사용하며 다중사격의 두 화살을 함께 포함한다.
+
+첫 공격 전용 피해는 openingAttackOnly로 표시한다. 미리보기의 openingAttackKnown은 전체 공격열의 시작 위치를 판독했는지 나타내고, 실제 피해의 weaponOpeningAttack은 게임이 규칙에 설정한 값을 기록한다. 분석기는 첫 공격 여부를 확인할 수 없거나 같은 굴림의 피해 이벤트가 서로 다른 값을 기록하면 해당 피해의 출처 비교를 보류한다.
+
+첫 명중 전용 성분은 firstHitOnly와 firstHitSpentAtPreview에 시작 상태를 기록한다. 이후 공격에서 피해 성분이 없으면 먼저 소모됐을 가능성을 유지한다. 수동 방어 시나리오의 첫 명중 상태 계산은 근사로 표시한다.
+
+## 0.5.77 체력 표시 및 파일 기록
+
+`hoverReadiness.hpProjectionReadyNow`는 본체와 임시 HP를 합친 표시값이 준비됐을 때 참이다. `spell-preview-log`는 미리보기 진단 생성 및 파일 쓰기 대기열 등록 시간을 측정한다. 파일 쓰기와 회전은 백그라운드에서 순서대로 진행한다. 대기열이 가득 차면 이후 기록 일부가 누락될 수 있으며, `fileQueueDropped`와 모드 설정의 파일 대기열 누락 수에 표시한다.
+
+## 0.5.76 공격 오차 근거
+
+`attackBeginReview.differences`에 공격자·대상·무기, 시작 및 실제 AB/AC, 최종 추가 강화와 AC 규칙 보정의 출처를 표시한다. `flatFootedAtRoll`은 실제 AC 규칙의 무방비 판정이다. `armorStateChanges`는 대상의 공격자 인지, 전투 행동 가능 여부, 기절 및 민첩 보너스 상실 상태의 시작·완료 차이도 기록한다. 최종 상태 비교는 공격 처리 도중 상태가 바뀐 정확한 시점까지 증명하지 않는다.
+
 ## 0.5.68 진단 필드
 
 `displayedInputs.attackLink`: commandId, globalAttackIndex, planIndex, weaponOrdinal, attackPenalty, exactRuleIdentity, status. 객체 동일성은 행 연결만 보장하며 동일 전투 조건을 보장하지 않는다.
@@ -531,3 +561,153 @@ Harmony 2.0.4의 위치 기반 인수로 HCO 결과 관측 패치를 연결합�
 - 무기 `sequenceScope`: 여러 무기의 표시 순서를 가정한 거울상·물리 보호막 계산입니다. 실제 스케줄 순서를 인증하지 않습니다.
 - 실제 주문 관측 `frozenPreviewId`, `association`, `stageOrdinalForCastTarget`: 시전·대상별 첫 관측 규칙에서 고정한 예측과 추적 입력 일치 여부입니다. 모든 게임 조건의 일치를 의미하지 않습니다.
 - UMM `Spell panel:`: 주문 선택 경로와 표시/대기 상태입니다. `weapon-first-target`, `spell-first-target`, `*-refresh`, `over4ms`, `over16ms`로 최초 대상과 갱신 비용을 구분합니다.
+
+## 무기 공격 체력 감소 검증
+
+`healthProjection.displayedTotalLoss`는 막대에 표시한 본체·임시 HP 감소 합계입니다.
+`basis=capped-independent-attack-distribution`이면 고정 방어와 독립 타격을 가정해 피해 분기별 HP 상한을 적용한 결과입니다.
+`projectionFallback`은 분포 계산 한도(`health-distribution-budget`) 또는 모델에 포함되지 않은 공동 방어·피해 구성(`joint-defense-or-damage-unavailable`)을 표시합니다.
+같은 공격의 시작 AC는 `displayedInputs.inputAtAttackBegin.targetArmorAtBegin`, 완료 직후 AC는 `rawInputs.targetArmorAtCompletion`에 있습니다.
+두 상태의 차이는 `attackBeginReview.differences[].armorStateChanges`에서 확인할 수 있습니다.
+
+## 0.5.81 개발용 출처 추적
+
+UMM에서 로컬 진단과 ‘개발용 상세 출처 기록’을 함께 켜면 지원 게임 버전의 주문 관통 처리기 네 종류에서 실제로 제출된 보정을 수집한다. `vanillaPenetrationContributions`의 `submittedValue`는 중첩 판정 전 값이다. 최종 합계와 대조할 때는 시전자 레벨, 보정 유형, 다른 처리기의 기여를 구분한다. 효과와 원본 장비를 찾으면 Blueprint ID도 기록한다. 판정당 최대 32개이며 초과 여부는 `penetrationContributionsTruncated`에 남는다.
+
+상세 모드를 끄면 네 처리기의 추가 관찰 패치를 제거한다. 활성 비용은 실제 관통 보정 제출 횟수와 기록하는 피해 성분 수에 비례한다. 모드 전환 때의 패치 설치와 전투 때의 JSON 작성 비용은 별도이며 실제 프레임 시간은 미측정이다. 피해 이벤트의 `projectileId`, `parentRuleId`, `sneakAttack`, `disablePrecisionDamage`와 표시 당시 `manyshotFirstAttack`을 함께 보면 같은 명중 굴림의 추가 화살을 구분할 수 있다.
+
+개발용 출처 추적을 켜면 주문 미리보기와 실제 SR 관측의 `srThresholdInputs`에 등록된 SR 값과 효과 인스턴스 ID, 성향·학파·주문 속성 조건, 추가 보정, 대상 페널티, 관통 메타매직 적용 여부가 기록됩니다. 무기 로그의 `weaponStatsComponentCount`는 명중 굴림 시점의 무기 피해 성분 수입니다. 후속 피해 준비 단계에서 추가된 성분은 최종 피해 로그와 대조합니다.
+
+0.5.88의 무기 체력 예측 로그에서 `firstHitMark`는 인식한 소모 표식의 이름, `firstHitMarkDice`는 주사위 개수입니다. 새 기록의 `firstHitMarkSides`는 활성 피해식에서 읽은 면수입니다. `firstHitMarkChance`와 `firstHitMarkExpectedDamage`는 현재 대상의 방어를 기준으로 실행 가능한 공격 전체에서 계산한 발동 확률과 방어 후 추가 기댓값입니다. 개별 타격의 일반 피해와 분리하여 합계에서 한 번 반영합니다. 미확인 조건에서는 두 값이 null입니다.
+
+## 0.5.90 미리보기 계산 중단 경로
+
+현재 턴제 패널의 두 진입점에서 사용자가 볼 수 있는 결과까지 추적한 목록이다. 로그 재생은 저장된 입력의 숫자 표시를 검사한다. 실행 중인 Unity 패널의 그리기나 새 클래스의 보정치 정확도는 별도 확인 대상이다.
+
+| 단계 | 중단 또는 보류 조건 | 표시와 영향 |
+|---|---|---|
+| Main.Load, BetaRuntime.Enabled | 초기화·이벤트 등록 실패, 모드 또는 호버 설정 꺼짐, 미검증 게임 DLL 또는 Tabletop Tweaks | 패널 자체가 비활성이다. 저장 로그에 미리보기 행이 생기기 전 단계다. |
+| HoverChance.UpdatePanel | 턴제 밖, 지원하지 않는 게임 모드, 현재 턴·조작 유닛 없음, 적 대상 없음·비가시·사망·뷰 없음 | 무기 패널을 닫는다. 고정·호버 유지 중에는 기존 결과를 유지한다. |
+| AttackActionPolicy, BetaReader.AttackPlan | 행동 소모·도달 불가·기습 행동 제한, 행동 예측 대기 또는 미지원 특수 행동 | 명시적 실행 불가는 합계 제외 사유를 표시한다. 불명확한 계획은 단일 공격을 가정한다. |
+| BetaReader.Capture, HoverChance.UpdatePanel | 무기 슬롯·종류·능력치 미로드, 비무장·이중 무기, 무기 판독 예외 | 읽힌 능력치와 무기 주사위로 계산한다. 주사위도 없으면 단일 1d3을 가정한다. |
+| BetaModel.BuildCore, BuildSequence | 재굴림 조건·소모 시점, 치명 확인 보정, 앞선 거울상 소모, 공격 순서 재구성 실패 | 정밀 계산의 미확인 상태는 유지한다. 표시할 때 빠진 행의 명중과 피해를 추정한다. 순서 계산 예외는 개별 공격으로 복구한다. |
+| MitigationMath, BetaModel.ForDisplay, PreviewPanel.Scenario | 피해 유형 미확인, 복수 물리 성분, DR·면역·보호막 잔량·후속 화살 처리 불확실, 수동 방어 계산 실패 | 읽은 피해 성분의 평균과 확인된 방어로 추정한다. 수동 시나리오가 실패하면 해당 행의 일반 방어 결과를 사용한다. |
+| PreviewPanel.ExpectedHealthDamage, ExactHealthLoss | HP 미판독, 수동 시나리오, 분포 계산 예산 초과, 공유 방어 상태 또는 첫 명중 추가 피해 미확인 | HP를 읽으면 분포 또는 평균 기반 예상 감소를 표시한다. HP가 없으면 타격별 명중률과 기대 피해를 확인할 수 있다. |
+| SpellPreviewPanel.UpdateSpellPanel | 시전자 없음·현재 선택과 불일치, 유효 대상 없음, 범위 조준 일시 해제, 큐 대기 | 시전자 판독 오류와 계산 대기는 가정을 표시한다. 대상 부재와 시전자 불일치는 대기 사유를 표시한다. 범위 조준 유지 시간에는 직전 결과를 보존한다. 범위 표시는 커서 대상 우선 최대 32명이다. |
+| SpellPreviewRuntime.Describe, SpellDisplayEstimate.Read | 주문 링크·랭크·피해식·분기 가중치 미확인, 명중·내성·SR 불완전, 대상별 예외 | 판독된 분기 결과와 피해식을 우선한다. 공격 정보가 전혀 없으면 명중 50%, 피해식도 없으면 1회 1d6을 가정한다. 직접 HP 피해 없음이 확인되면 0을 표시한다. |
+| PreviewPanel.DrawUI, DrawSpellPanel | 선택 대상이 확정되기 전, 패널 객체가 생성되지 않은 상태, Unity 그리기 실패 | 계산 기록만으로는 화면 표시를 확인할 수 없다. 호버 전 단계 오류와 실제 그리기 오류는 로그 재생 범위 밖이다. |
+
+12월 2일 재생 시점의 현재·직전 로그에서 주문 31건과 무기 196행을 검사했다. 불완전한 무기 14행의 사유는 재굴림·거울상 6행, 후속 화살 보호막 5행, 치명 확인 재굴림 3행이었다. 14행 모두 표시용 수치를 얻었다. 이 검사는 실제 피해와의 일치율을 측정하지 않는다.
+
+## 0.5.92 작업 목록과 판정 근거
+
+12월 2~3일 0.5.91의 현재·직전 진단 파일에는 주문 미리보기 85건, 무기 미리보기 181건(451행)이 있었다.
+
+1. 무기 기본 추정 25건의 최초 사유는 probability 인자 범위 예외였다. d20의 20개 확률 0.05를 합하면 부동소수점에서 1을 미세하게 넘는다. 분포를 사용하는 무기 경로와 기대 피해의 입력에서 1e-10 이내의 경계 오차를 정리했다. 범위를 유의미하게 벗어나는 입력은 계속 오류로 처리한다. 실패 당시 합산 전 분포가 없어 25건 각각의 수치 원인은 확정할 수 없다.
+2. 기본 행을 다시 표시할 때 진단 사유가 basic-display로 덮일 수 있었다. 이제 최초 판독 오류를 보존하고 같은 표시 행을 재사용한다. 비무장·이중 무기 미지원 사유의 기본 추정도 1건 있었다.
+3. 지옥불 광선 2건은 투사체 3회, 재굴림 활성 시 명중률 99.75%, 자연 1에서 발동·소모되는 효과 하나를 기록했다. 기본 명중률은 95%다. PF1e 광선은 각 광선이 원거리 접촉 공격을 굴린다. 게임의 ModifyD20 처리기를 반영한 결과 분포에서 공격 굴림당 소모 확률을 읽고, 효과가 남아 있을 확률을 다음 투사체에 전달한다. 다른 소모 경로(치명 확인 등)와 복합 재굴림은 근사 범위다. [PF1e 광선별 공격 규칙](https://legacy.aonprd.com/coreRuleBook/spells/scorchingRay.html)
+
+테스트는 100% 경계와 잘못된 100.1% 입력, 최초 사유 보존, 세 광선의 명중·피해 평균을 검사한다. 이전 로그에는 새 소모 확률 필드가 없으므로 로그 재생은 표시 연속성 검사에 사용했다. 베타 비교 51건은 입력 변화 35, 공격 모드 변화 8, 만료 3, 대상 쌍 변화 3, 모델 밖 공격 2건이었다.
+
+## 0.5.97 비무장과 이중 무기
+
+0.5.96 보존 로그의 무기 365행 중 7행에서 무기 종류 검사 때문에 장비·대상 판독을 건너뛰었다. 기존 로그는 두 종류에 같은 사유를 기록했다. 새 로그의 rows[].weaponScope는 적용 범위를 구별한다.
+
+설치본의 Classes/Monk/MonkUnarmedStrikeLevel4.jbp는 EmptyHandWeaponOverride로 무기를 교체한다. 현재 슬롯이나 이미 생성된 맨손 무기의 주사위를 읽고 기존 크기·강화·방어·반복 공격 처리를 적용한다. 완료된 게임 판정이 같은 조건으로 관측되면 기존 우선순위를 따른다. 레벨별 피해를 별도로 더하지 않는다.
+
+MasterworkDoubleSword.jbp에는 별도 m_SecondWeapon이 있다. [PF1e 장비 규칙](https://legacy.aonprd.com/coreRulebook/equipment.html)에서 이중 무기의 두 끝을 쓰면 양손 무기 전투의 보정이 달라진다. 주 공격의 반복 횟수를 그대로 두 배로 계산하지 않는다. 보조 공격 누락 가능성과 추정 범위를 패널에 표시한다.
+
+## 0.5.99 광선 판정
+
+설치본 RuleCalculateWeaponStats의 CriticalMultiplier는 추가 배율을 이미 합산한다. CriticalRange는 기본 범위를 두 배로 만드는 효과를 먼저 적용하고 CriticalEdgeBonus를 더한다. 관측값이 없으면 광선 기본값과 해당 범주의 활성 재주로 추정한다. [기본 광선 규칙](https://legacy.aonprd.com/coreRuleBook/magic.html)과 게임 구현을 구분한다.
+
+spellDamage.ray에 위협 시작값, 배율, 관측 여부, 명중 조건부 치명타 확률, 면역, 추가 피해 출처, 분포 반영 여부를 기록한다. 확인 굴림 전용 보정, 복합 조건 발동, 소모형 재굴림은 완전 재현하지 않는다. 단순 에너지 발동은 발사당 한 번으로 추정하며 별도 기본 배율을 쓴다. 보호막 근사에서도 일반·치명타를 분리하되 잔량은 평균으로 추적한다.
+
+회귀 기준은 같은 15d6+15를 두 번 절반 내림하고 별도 2d6를 더한 74, 각각 3배와 2배일 때 216이다. 실제 UI와 동일 시전의 대조는 별도다.
+
+## 0.5.100 검증 기록
+
+2026-12-06 보존 로그의 spell-522에서 지옥불 광선은 95, 104, 106 피해였다. 기존 지원 합계 124.8은 고정 저항을 상태별로 반복 계산하다 분포 한도를 넘긴 뒤 사용한 부분 합계였다. 고정 저항은 최대값만 적용한다. 원소 초월은 일치하는 에너지 방어에만 적용하며 주문 자체의 면역을 해제하지 않는다.
+
+설치본 HellfireRay의 원본 피해는 AddAdditionalDamage를 사용하며 뒤의 ContextActionDisableBonusForDamage가 후속 보정을 끈다. Bolstered(512)와 혈통은 매 발, 능력치와 거리 피해는 첫 발에 적용한다. 실제 명중 보정 +19와 종전 추정 +15 차이 중 출처 없는 부분은 상수로 보정하지 않는다. 새 버전 실행 대조가 필요하다.
+
+## 0.5.101 미지원 효과 기록
+
+로컬 전투 진단을 켜면 기존 JSONL에 effect-skipped가 추가된다. 별도 상세 출처 추적 옵션은 필요 없다. 계산 중 건너뛰는 항목 때문에 표시를 중단하지 않는다. 기존 계산 자체가 불가능한 경우의 대체 표시 정책은 그대로 유지한다.
+
+- unsupported는 해당 경로가 처리하지 못한 유형이나 조건이다. 실제 적용 대상인지는 별도 확인한다.
+- readFailed는 동적 값이나 방어 판독 실패다.
+- partial은 분포 생략 또는 근사 전환이다.
+- unclassified는 관련 판정 인터페이스를 가진 조사 후보이며 다른 경로에서 이미 반영됐거나 조건이 맞지 않을 수 있다.
+
+공격자, 대상, 행동 인스턴스, 턴과 함께 effects에 단계, 이유, 컴포넌트, 가능한 경우 출처 이름과 Blueprint ID를 남긴다. 주문 자체나 분포 단계에는 출처가 없을 수 있다. 동일 문맥과 항목 묶음은 60초 동안 중복 억제한다. 최근 256개 키를 보관하며 한 묶음은 최대 48개, 그중 미분류는 최대 16개다. 초과 시 truncated가 참이다. 기존 기록량과 파일 회전 제한도 적용된다.
+
+현재 범위는 무기 보정, 주문 피해·관통, 광선 발동, 일부 방어 및 분포 경로다. 모든 게임 처리기의 실행을 감시하지 않는다. 기록이 없는 경우도 완전 지원을 의미하지 않는다. tools/report_effect_skips.py에 이전 파일과 현재 파일을 인수로 전달하면 원인별 CSV를 출력한다. 집계 수는 전투 횟수가 아니다.
+
+## 0.5.102 공통 규칙 이관 1차
+
+주문 메타데이터와 무기 미리보기의 ruleCoverage는 판독 단계의 결과다. 최종 합계 반영을 증명하는 값은 아니다. 상세 출처를 켜면 최대 48개 결정을 함께 기록한다. discoveredSubscriptions는 탐색한 구독 이벤트 수다. unresolvedRegistered는 실제 평가를 시작한 단계에서 등록된 후보가 결과 없이 남은 수다. 해당 경우 RegisteredCandidateNotResolved를 기록한다. 미등록 처리기와 실행하지 않은 단계는 이 수치의 범위 밖이다.
+
+일반 무기, 기본 대체 표시, 광선에 거리 보정을 연결했다. 원소 초월의 해당 면역과 저항은 공통 방어에서 제외한다. 특수 투사체, 다른 피해 감소와의 우선순위, 실제 관측값의 최종 합산은 별도 검토 중이다.
+
+### 등록표 밖의 이벤트와 혼합 판정
+
+ruleCoverage.unregisteredSubscriptions는 이번 탐색에서 발견한 미등록 컴포넌트 타입·이벤트·역할 조합 수다. 이미 게임 값에 포함되거나 현재 행동과 무관할 수 있어 이 수만으로 부분 추정 표시를 켜지 않는다. 상세 출처 기록 시 unregisteredSamples에 미리보기가 다루는 이벤트의 출처를 효과 인스턴스·타입·이벤트·역할별로 최대 48개 기록한다. 같은 미등록 처리기를 사용하는 재주, 버프, 장비 마법부여도 활성 효과가 다르면 별도 출처다. 장비 마법부여는 가능한 경우 sourceItemInstanceId에 소유 장비 인스턴스를 남긴다. 한도를 초과하면 unregisteredSamplesTruncated가 참이다. 등록된 타입이라도 이벤트의 전체 이름이 다르면 별도 후보로 기록한다. 동일 이벤트의 서로 다른 처리 메서드와 탐색되지 않은 대상은 구분하지 못한다.
+
+decisions는 출처·컴포넌트·단계·판정·보정량이 같은 관측을 한 번만 센다. 서로 다른 결과는 함께 보존한다. 타격 횟수나 최종 합산량으로 해석하면 안 된다.
+
+### 주문 저항의 기술 판정 대체
+
+resistanceSkillReplacement에는 활성 대체의 능력치 종류, 현재 값, 진행 방식을 적용한 분기 선택용 값, 주문 시전자 레벨과 선택 여부를 기록한다. 게임은 선택용 값이 시전자 레벨보다 클 때에만 기술 판정으로 전환한다. 선택용 값은 기술 판정의 최종 보정과 의미가 다르다. 실제 기술 판정은 난이도와 별도 구독 효과의 영향을 받을 수 있다.
+
+전환이 선택되거나 선택 여부를 확인할 수 없으면 일반 관통 확률을 표시하지 않고 부분 미리보기를 유지한다. 실제 게임이 대체 판정을 실행했으면 SR 진단의 skillReplacement에 최종 DC, 보정, 주사위와 성공 여부를 기록한다. 일반 관통 표본과 혼합하지 않는다.
+
+### 범위 주문의 활성 효과 재사용
+
+같은 프레임에서 이어서 계산하는 범위 주문 대상은 유닛의 활성 효과 목록을 공유한다. 대상별 진단은 새로 시작하며 사용한 목록을 한 번씩 등록한다. 자신을 대상으로 하는 주문은 같은 목록에서 시전자와 대상 역할을 모두 검사한다. 다음 프레임이나 별도 계산에서는 목록을 다시 읽는다.
+
+ruleCoverage.indexedUnits는 해당 대상의 계산에서 효과 목록을 등록한 유닛 수다. discoveredSubscriptions는 설치된 게임의 시전자·대상·전역 인터페이스별 관측을 센다. 자기 대상 주문에서도 대상 전용 구독은 대상 역할에만 포함된다. 구독 방향을 확인할 수 없는 기본 인터페이스는 unknown으로, 전역 인터페이스는 global로 기록한다. 기본 모드는 현재 계산이 읽은 유닛의 효과를 집계한다.
+
+상세 출처 기록을 켜면 `diagnosticParticipantSurvey`가 공격자·시전자와 대상의 활성 효과와 착용 마법부여 목록을 별도로 확인한다. 같은 갱신에서 판독기가 이미 읽은 목록은 재사용한다. 내성 굴림은 설치본 `ContextActionSavingThrow`가 대상 유닛으로 생성하며, 그 유닛이 내성 및 해당 d20 이벤트의 발동자다. 주문 진단은 이 구독을 화면 문맥의 대상 역할로 기록한다.
+
+- `unevaluatedRegistered`는 일반 판독 중 찾은 등록 후보에 대해 해당 판정 단계가 실행되지 않은 수다. `effect-skipped`의 `RegisteredStageNotEvaluated`로 확인할 수 있다.
+- `outsideReaderRegistered`는 상세 탐색에서만 찾은 등록 후보 수다. `RegisteredCandidateOutsideReader`로 출처를 확인할 수 있다.
+- 전투 판정에 연결된 미등록 구독은 `UnregisteredSubscription/<역할>`로 기록한다. 이 이벤트의 미분류 항목은 다른 미분류 후보와 합쳐 최대 16개다. 상세 출처 요약에는 별도의 48개 한도를 적용한다. 이미 반영된 효과나 현재 행동에서 발동하지 않는 효과도 후보에 포함될 수 있다. 이 항목들은 `unclassified`이며 계산 결과와 부분 표시 상태를 바꾸지 않는다. 기존 판독에서 실제 평가를 시작한 등록 후보가 결과 없이 남으면 `RegisteredCandidateNotResolved`와 부분 상태를 유지한다.
+
+상세 탐색은 현재 행동의 두 유닛과 착용 장비를 다룬다. 전투 참가자 전체의 전역 구독, 능력 행동 트리, 이미 집계된 수정자에 존재하는 모든 출처와 최종 합계는 각자 별도의 검증 범위다.
+
+### 무기 피해식에 반영된 보정
+
+상세 출처 진단의 `weaponDamageFormulaTrace`는 무기 미리보기와 실제 공격 대조에서 당시 표시한 피해식의 고정 보정을 기록한다. `componentIndex`는 보정을 적용한 피해 성분 위치다. 게임의 완성 무기 피해를 재사용하면 그 성분의 관측 고정 보정을 `basis`로 사용하고, 모델이 추가 계산한 거리·대상·예약 피해만 별도로 기록한다. 일반·기본 대체 계산에서는 원본 추가 피해 수정자, 무기군·거리 보정 및 이미 원본 능력치에 포함된 효과를 구분한다. 개별 출처를 확인하지 못한 관측 합계는 하나의 관측값으로 남긴다.
+
+`unattributedDelta`는 표시 입력의 `finalBonus`에서 `basis`와 `modeledDelta`를 뺀 값이다. 기여 기록은 최대 48개이며, 그 이상인 경우에도 합계는 전체 반영분을 사용한다. 이 값의 범위는 방어·명중·치명타 적용 전의 고정 피해 보정이다. 실제 기대 피해와는 별도로 읽는다.
+
+관측 피해 묶음의 첫 성분이 물리 성분과 다르면 `firstDamageComponent`에 첫 성분의 고정 보정과 출처를 별도로 남긴다. 거리 피해와 대상 피해 효과는 첫 성분에 속하고, 무기 능력치 및 예약 피해 조정은 물리 성분에 속한다.
+
+물리·원소 보호막을 공동 계산한 타격은 `readonly-ordered-mixed-shield-sequence`로 기록한다. `orderedEnergySourcesKnown`은 원소 보호막 및 경쟁 저항의 등록 순서를 판독했고, 보호막 소진 시 다른 효과가 함께 종료되는 것을 발견하지 못한 검증 범위다. `energySources`에서 등록 위치, 잔량과 타격 한도를 확인할 수 있다.
+
+주 피해 생략, 최대 피해 굴림, 전술 치명타 또는 지원되지 않는 피해 설명이 있으면 `weapon-observation`의 `effect-skipped`에 재사용을 생략한 이유를 남긴다. 관측 명중과 독립 피해를 결합하거나, 관측 피해에 예약·거리·대상 피해나 새 성분을 더하면 `damageObserved`는 거짓이다. 관측 기반 여부는 `source`와 상세 피해식에서 함께 확인할 수 있다.
+
+무기 미리보기의 confirmationArmorDelta는 일반 명중 AC에서 치명 확인 AC로 바뀌는 양이고, 광선의 confirmationArmor는 확인에 사용한 AC다. 실제 공격의 상세 rawInputs에는 위협이 성립했을 때 게임의 criticalConfirmationAC를 기록하고, 추가 확인 보정과 자동 확인 여부도 포함한다.
+
+무기 미리보기의 firstHitMark는 첫 명중 1회 효과의 실제 피해 출처 Blueprint와 피해식을 기록한다. 효과가 전체 행동 합계에 별도로 들어가는 경우 개별 공격 행의 평균과 비교할 때는 같은 출처·유형·주사위를 가진 실제 피해 성분을 뺀다. 게임 결과와 구성 합계가 일치하고 전가·난이도 변환·잘린 추적이 없는 표본만 이 조정을 사용한다. 이전 로그에 이 출처가 없으면 원래 비교를 유지한다.
+
+### 주문 표시가 선택한 추가 피해
+
+`displaySelection.source`는 기대 피해에 사용한 계산을 기록한다. 해당 계산이 알고 있는 추가 피해를 생략하면 `detectedExtraPacketsExcluded`가 참이다. `extraPacketsInSelectedTotal`은 지원되는 추가 피해가 하나라도 합계에 반영되면 참이므로 두 필드가 동시에 참일 수 있다. 계산을 계속해 기대 피해를 표시하고, 로컬 진단에 `AdditionalDamageNotInDisplayedTotal`과 선택한 계산 경로를 남긴다.
+
+상세 출처 기록을 켜면 `displaySelection.extraPacketSources`에 선택한 계산의 출처별 반영 상태, 원본 피해 액션과 순번(`primaryPacket`, 1부터 시작), 분기 경로를 최대 48개 기록한다. 분포나 분기 계산이 실패해 기본 피해식으로 전환하면 `excluded-by-display-fallback`으로 기록하고, 해당 출처를 발견한 계산과 당시 상태를 보존한다. 다른 완성된 계산이 선택되면 해당 계산의 출처 정보를 표시 판단에 사용한다. 상세 기록 설정에 관계없이 생략 여부와 화면 품질 표시는 유지된다.
+
+### 주문 관통 대체 기술 판정
+
+`resistanceSkillReplacement`는 진행식에 넣은 능력치 값과 대체를 선택한 기준값, 최종 기술 종류와 현재 값, 난이도 적용 DC, Take 10과 성공 보정 입력을 기록한다. 실제 기록의 `skillReplacement`에는 완료된 기술 판정의 원본 DC와 난이도 적용 DC, 기술값과 추가 보정이 합쳐진 값, 성공 여부가 포함된다. 엔진이 정한 Take 10과 일반 기술 굴림을 서로 다른 출처로 기록한다.
+
+분석기의 `penetrationReview`는 실행 당시 연결이 확인된 경우에만 `TrackedSkillTotalsMatch` 또는 `TrackedSkillTotalsDiffer`로 집계한다. 기술 종류, 합계, 난이도 적용 DC, 추가 관통 합계를 비교한다. 이 대조는 확률을 개별 주사위 결과와 비교하는 검증으로 사용하지 않는다.
+
+### 시전 전 SR 기록
+
+`castResistanceCheck`에 시전자 자신의 SR, 명령의 −5 보정, 판정 결과와 시전 전 통과 확률을 기록한다. `displaySelection`에는 시전 전 SR을 한 번 반영한 기대 피해와 SR 통과 조건부 기대 피해를 함께 남긴다. 로그의 `castResistanceCandidate`는 `NegatedSpellblight`가 활성인 시전자의 자기 SR 관측 후보를 뜻한다. 분석기는 이 후보를 일반 대상 관통 수치 비교에서 제외한다.
+
+### 방어구와 활성 효과에 의한 주문 실패 기록
+
+`castFailureCheck`는 일반 실패율과 비전 주문 실패율을 분리한다. 장비 기본값, 슬롯별 보정, 보편 보정, 재주에 의한 슬롯 무시, 두 검사 통과율을 기록한다. 상세 추적에는 방어구 보정 출처를 추가한다. `spell-observation`의 `checkKind=cast-failure`는 게임이 실제로 완료한 `RuleCastSpell`에서 두 실패율과 각각의 d100 결과, 관련 장비 인스턴스를 기록한다. 독립적인 관측 기록이며 대상별 관통·내성 연결 순서에 끼워 넣지 않는다.

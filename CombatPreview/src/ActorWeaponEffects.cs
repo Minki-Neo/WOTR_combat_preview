@@ -1,11 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Kingmaker.EntitySystem;
 using Kingmaker.EntitySystem.Entities;
 using Kingmaker.Items;
-using Kingmaker.UnitLogic.Parts;
 using Kingmaker.UnitLogic.Mechanics.Components;
 using Kingmaker.Designers.Mechanics.EquipmentEnchants;
 using Kingmaker.Enums;
@@ -24,21 +22,16 @@ namespace CombatPreview
         {
             var seen = new HashSet<EntityFact>();
             foreach (var fact in actor.Facts.List) if (fact.Active && seen.Add(fact)) yield return fact;
-            var slots = CombatFields.Read(actor.Body, "EquipmentSlots") as IEnumerable;
-            if (slots == null) yield break;
-            int count = 0;
-            foreach (var slot in slots)
-            {
-                if (++count > 64) throw new NotSupportedException("착용 장비 판독 한도");
-                if (!CombatFields.Bool(slot, "m_Active")) continue;
-                var item = BetaReader.SlotItem(slot); if (item == null) continue;
-                foreach (var fact in ActiveCombatReader.Enchantments(item)) if (seen.Add(fact)) yield return fact;
-            }
+            foreach (var fact in EquippedEffectIndex.Read(actor).Facts)
+                if (seen.Add(fact)) yield return fact;
         }
-        internal static void Enhance(UnitEntityData actor, ItemEntityWeapon weapon, WeaponTraits traits)
+        internal static void Enhance(UnitEntityData actor, ItemEntityWeapon weapon, WeaponTraits traits, int weaponExtra)
         {
-            if (actor == null) return;
-            var normal = new List<(int Value, bool Stacks)>(); var extra = new List<(int Value, bool Stacks)>();
+            if (actor == null) { traits.Enhancement += weaponExtra; return; }
+            var normal = new List<(int Value, bool Stacks)>();
+            // The game's extra pool uses the nonstacking Enhancement descriptor.
+            // EnhancementTotal still records every source for bypass calculation.
+            int extra = weaponExtra;
             int total = 0;
             foreach (var fact in Facts(actor)) foreach (var runtime in fact.Components)
             {
@@ -61,32 +54,13 @@ namespace CombatPreview
                         && weapon.Blueprint.Category != rule.Category) continue;
                     normal.Add((rule.Enhancement, rule.IsStackable)); total = checked(total + rule.Enhancement);
                     int fake = actor.State.Features.AdvancedFakeEnhancement ? 2 : actor.State.Features.FakeEnhancement ? 1 : 0;
-                    if (fake > 0) { extra.Add((fake, true)); total = checked(total + fake); }
+                    if (fake > 0) { extra = Math.Max(extra, fake); total = checked(total + fake); }
                     traits.Notes.Add(CombatFields.Label(fact) + ": 장비의 공격 강화 " + rule.Enhancement + (fake > 0 ? " + 추가 " + fake : ""));
                 }
             }
+            traits.ExtraEnhancement = extra;
             traits.Enhancement = WeaponEffectMath.Enhancement(traits.Enhancement, normal, extra);
             traits.EnhancementTotal = checked(traits.EnhancementTotal + total);
-        }
-        internal static int FavoredEnemy(UnitEntityData actor, UnitEntityData target, List<string> notes)
-        {
-            var entries = CombatFields.Read(actor.Get<UnitPartFavoredEnemy>(), "Entries") as IEnumerable;
-            if (entries == null) return 0;
-            int result = 0, count = 0; object source = null;
-            foreach (var entry in entries)
-            {
-                if (++count > 128) throw new NotSupportedException("주적 항목 판독 한도");
-                var features = CombatFields.Read(entry, "CheckedFeatures") as IEnumerable;
-                if (features == null) continue;
-                bool match = false;
-                foreach (var feature in features)
-                    if (target.Facts.List.Any(f => f.Active && ReferenceEquals(CombatFields.Blueprint(f), feature))) { match = true; break; }
-                int value = CombatFields.Int(entry, "Bonus");
-                int next = WeaponEffectMath.FavoredStep(result, match, value);
-                if (next != result) { result = next; source = CombatFields.Read(entry, "Source"); }
-            }
-            if (result > 0) notes.Add(CombatFields.Label(source) + ": 대상 주적 AB/피해 +" + result);
-            return result;
         }
     }
 }

@@ -476,20 +476,19 @@ namespace CombatPreview
         static int DistanceDamage(UnitEntityData attacker, UnitEntityData target, ItemEntityWeapon weapon)
         {
             if (!weapon.Blueprint.IsRanged) return 0;
+#if WOTR
+            return AttackEffectReader.Active(attacker, target, null, true, true, null);
+#else
             int total = 0;
             foreach (var fact in ManeuverChance.Facts(attacker))
                 foreach (var component in fact.Blueprint.ComponentsArray)
                 {
                     var bonus = component as DistanceDamageBonus;
                     if (bonus == null) continue;
-#if WOTR
-                    if (fact.MaybeContext?.MaybeCaster?.Parts.Get<UnitPartDisableBonusForDamage>()?.DisableAdditionalDamage == true) continue;
-                    if (target.DistanceTo(attacker) <= bonus.Range.Meters + target.Corpulence + attacker.Corpulence) total += bonus.DamageBonus;
-#else
                     if (target.DistanceTo(attacker) < bonus.Range.Meters) total += bonus.DamageBonus;
-#endif
                 }
             return total;
+#endif
         }
 
 #if !WOTR

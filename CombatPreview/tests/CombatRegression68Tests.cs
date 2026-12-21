@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using CombatPreview;
+using Kingmaker.EntitySystem.Entities;
+using Kingmaker.Items;
+using Kingmaker.RuleSystem.Rules;
+using Kingmaker.UnitLogic.Commands;
 static class CombatRegression68Tests
 {
     public static void Run()
@@ -15,6 +19,47 @@ static class CombatRegression68Tests
             tracker.Begin("actual", now ?? input, 3, true, 1, attackLink: link);
             return tracker.Finish("actual", "actor", "target", "offhand", true, 22, 28, 1, 8, 15, 2, 1);
         }
+        var detail = new AttackRowLink { WeaponOrdinal = 0, Penalty = -5 };
+        detail.MatchPlan(true, -5);
+        Check(detail.Exact && detail.Status == "ExactCommandRuleAndWeapon", "plan weapon and penalty establish row identity");
+        detail.MatchPlan(false, -5);
+        Check(!detail.Exact && detail.Status == "CommandPlanWeaponMismatch", "different hand weapon rejects an otherwise equal row");
+        detail.MatchPlan(true, 0);
+        Check(!detail.Exact && detail.Status == "CommandPlanPenaltyMismatch", "different penalty rejects an otherwise equal row");
+        detail.MatchPlan(true, null);
+        Check(!detail.Exact && detail.Status == "CommandPlanPenaltyUnavailable", "unknown penalty is distinct from mismatch");
+        detail.MatchPlan(null, -5);
+        Check(!detail.Exact && detail.Status == "CommandPlanWeaponUnavailable", "unread weapon is distinct from mismatch");
+
+        var bow = new ItemEntityWeapon { Id = "bow" };
+        var claw = new ItemEntityWeapon { Id = "claw" };
+        var main = new EquipmentSlot { Item = claw, Unavailable = true, Active = true };
+        var extra = new EquipmentSlot { Item = claw, Active = true };
+        var command = new UnitAttack();
+        var actor = new UnitEntityData { Commands = new List<UnitAttack> { command },
+            Body = new EquipmentBody { PrimaryHand = main, SecondaryHand = extra } };
+        AttackHandInfo Bind(EquipmentSlot slot, ItemEntityWeapon selected, int number, int penalty) =>
+            new AttackHandInfo { Hand = slot, AttackBonusPenalty = penalty,
+                Rule = new RuleAttackWithWeapon { Initiator = actor, WeaponSlot = slot, Weapon = selected,
+                    AttackNumber = number, AttackBonusPenalty = penalty } };
+        command.Plan.Add(Bind(main, bow, 0, 0));
+        command.Plan.Add(Bind(extra, claw, 1, 0));
+        command.Plan.Add(Bind(main, bow, 2, 0));
+        var bound = AttackCommandReader.Read(command.Plan[2].Rule);
+        Check(bound.Exact && bound.PlanSlotMatched == true && bound.PlanWeaponSource == "EngineBoundSlot"
+            && bound.PlanWeaponId == "bow" && bound.WeaponOrdinal == 1 && bound.PlanIndex == 2,
+            "actual command reader recovers the second same-penalty bow row despite unread inventory and interleaved claw");
+        command.Plan[2].Rule.WeaponSlot = extra;
+        Check(AttackCommandReader.Read(command.Plan[2].Rule).Status == "CommandPlanSlotMismatch",
+            "rule bound to the wrong slot is rejected");
+        command.Plan[2].Rule.WeaponSlot = main;
+        command.Plan[2].AttackBonusPenalty = 5;
+        Check(AttackCommandReader.Read(command.Plan[2].Rule).Status == "CommandPlanPenaltyMismatch",
+            "a matching rule slot does not override changing penalty");
+        command.Plan[2].AttackBonusPenalty = 0;
+        command.Plan[0].Rule = null;
+        Check(AttackCommandReader.Read(command.Plan[2].Rule).Status == "CommandPlanWeaponOrdinalUnavailable",
+            "an unread earlier row prevents using a guessed ordinal");
         var firstOffhand = Compare(new AttackRowLink { Exact = true, GlobalIndex = 3, PlanIndex = 3, WeaponOrdinal = 0, Penalty = 0 });
         Check(firstOffhand.Status == BetaComparisonStatus.ComparedPartialModel && firstOffhand.Row.Index == 0,
             "global fourth attack connects to first offhand row by exact rule identity");

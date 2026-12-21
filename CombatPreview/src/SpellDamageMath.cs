@@ -4,9 +4,16 @@ namespace CombatPreview
 {
     public static class SpellDamageMath
     {
+        internal static int BolsteredBonus(int dice) => checked(2 * dice);
+        internal static (int Dice, int Bonus) AngelSwordDice(int sides, bool cloak, bool maximize)
+        {
+            int extra = cloak ? 4 : 2;
+            return maximize ? (0, checked(extra * sides)) : (extra, 0);
+        }
         public static int? Rank(int level, string progression, int start, int step, int? minimum, int? maximum)
         {
-            if (level < 0 || level > 10000) return null;
+            // The same progression can start from a signed ability modifier.
+            if (level < -10000 || level > 10000) return null;
             long value;
             switch (progression) {
                 case "AsIs": value = level; break;
@@ -218,15 +225,24 @@ namespace CombatPreview
             return distribution;
         }
 
-        internal static double[] PhysicalAbsorption(DamageTerm term, int criticalMultiplier, int cap, double factor = 1)
+        internal static double[] PhysicalAbsorption(DamageTerm term, int criticalMultiplier, int cap, double factor = 1,
+            CriticalDamageMode mode = CriticalDamageMode.Normal)
+            => CappedDamageDistribution(term, criticalMultiplier, cap, 1, 0, factor, mode);
+
+        internal static double[] CappedDamageDistribution(DamageTerm term, int criticalMultiplier,
+            int cap, int floor, int reduction, double factor, CriticalDamageMode mode = CriticalDamageMode.Normal)
         {
             int multiplier = term.Multiplies ? criticalMultiplier : 1;
-            int dice = term.Rolls * multiplier;
+            int dice = term.Rolls * DamageMath.CriticalDiceMultiplier(multiplier, mode);
+            int bonus = term.Bonus * DamageMath.CriticalBonusMultiplier(multiplier, term.Bonus, mode);
             var rolls = RollDistribution(dice, term.Sides);
             if (rolls == null) return null;
             var absorbed = new double[cap + 1];
             for (int i = 0; i < rolls.Length; i++)
-                absorbed[Math.Min(cap, Math.Max(1, (int)Math.Floor((dice + i + term.Bonus * multiplier) * factor)))] += rolls[i];
+            {
+                int damage = Math.Max(floor, (int)Math.Floor((dice + i + bonus) * factor));
+                absorbed[Math.Min(cap, Math.Max(0, damage - reduction))] += rolls[i];
+            }
             return absorbed;
         }
 

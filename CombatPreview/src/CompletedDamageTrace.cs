@@ -40,7 +40,8 @@ namespace CombatPreview
         {
             DamageKind kind;
             var energy = source as EnergyDamage;
-            return source is PhysicalDamage ? DamageKind.Physical :
+            return source is PhysicalDamage ? DamageKind.Physical : source is ForceDamage ? DamageKind.Force :
+                source is DirectDamage ? DamageKind.Direct :
                 energy != null && Enum.TryParse(energy.EnergyType.ToString(), out kind) ? kind : DamageKind.Unknown;
         }
         internal static Dictionary<string, object> Capture(RuleDealDamage evt, BetaComparison comparison)
@@ -65,8 +66,17 @@ namespace CombatPreview
             bool truncated = list != null && list.Count > 32;
             if (list == null || list.Count == 0) missing.Add("No completed ResultList");
             if (truncated) missing.Add("Damage components truncated at 32");
-            var profile = comparison?.Preview?.Input.Defense;
-            bool eligible = comparison != null && comparison.Status == BetaComparisonStatus.ComparedPartialModel
+            var input = comparison?.Preview?.Input;
+            var profile = input?.Defense;
+            var attackRoll = evt.AttackRoll;
+            WeaponDamageBranch? weaponHitBranch = attackRoll?.RuleAttackWithWeapon == null || !attackRoll.IsHit
+                ? (WeaponDamageBranch?)null : attackRoll.IsCriticalConfirmed && !attackRoll.FortificationNegatesCriticalHit
+                    ? WeaponDamageBranch.CriticalHit : WeaponDamageBranch.NormalHit;
+            bool? openingAttack = attackRoll?.RuleAttackWithWeapon?.IsFirstAttack;
+            var expectedComponents = weaponHitBranch.HasValue
+                ? input?.Components.Where(part => part.AppliesTo(weaponHitBranch.Value, openingAttack == true)
+                    && part.HitCycleThreshold == 0 && (part.FirstHitKey == null || openingAttack == true)).ToArray() : null;
+            bool eligible = expectedComponents != null && comparison != null && comparison.Status == BetaComparisonStatus.ComparedPartialModel
                 && comparison.ActualComponents != null && !comparison.Differences.Any(d => d.StartsWith("Damage", StringComparison.Ordinal));
             var kinds = list == null ? new DamageKind[0] : list.Take(32).Select(v => v.Source == null ? DamageKind.Unknown : Kind(v.Source)).ToArray();
             long sumFinal = 0, sumBefore = 0, sumRaw = 0;
@@ -96,8 +106,8 @@ namespace CombatPreview
                 }
                 string replayReason = null; int? replay = null;
                 if (!eligible) replayReason = "No comparable displayed weapon damage model";
-                else if (list.Count != comparison.Preview.Input.Components.Count || i >= comparison.Preview.Input.Components.Count
-                    || comparison.Preview.Input.Components[i].Kind != kind)
+                else if (list.Count != expectedComponents.Length || i >= expectedComponents.Length
+                    || expectedComponents[i].Kind != kind)
                     replayReason = "Completed damage components differ from displayed model";
                 else if (profile == null || !profile.Complete || profile.HasConsumablePool || profile.PhysicalPool.HasValue)
                     replayReason = "Preview defense unavailable or consumable";
@@ -138,9 +148,18 @@ namespace CombatPreview
                     { "previewStaticDefenseReplay", replay }, { "previewStaticDefenseMatches", replay.HasValue ? (object)(replay.Value == final) : null },
                     { "replayUnavailableReason", replayReason }
                 });
+                if (Main.Settings?.LocalDiagnostics == true && Main.Settings.TraceCombatSources && source.SourceFact != null)
+                {
+                    var fact = source.SourceFact;
+                    var item = fact.SourceItem ?? fact.SourceFact?.SourceItem ?? fact.Owner as Kingmaker.Items.ItemEntity;
+                    var detail = (Dictionary<string, object>)components[components.Count - 1];
+                    detail["grantingFact"] = CompletedAttackEvidence.Fact(fact.SourceFact);
+                    detail["sourceItemBlueprintId"] = item?.Blueprint?.AssetGuid.ToString();
+                    detail["sourceItemBlueprintName"] = item?.Blueprint?.name;
+                }
             }
             bool healthKnown = BetaReader.ReadHealth(evt.Target, out long finalHp, out int maximumHp, out int finalTemporary);
-            return new Dictionary<string, object> {
+            var result = new Dictionary<string, object> {
                 { "healthAtCompletion", healthKnown ? new Dictionary<string, object> {
                     { "currentHp", finalHp }, { "maximumHp", maximumHp }, { "temporaryHp", finalTemporary },
                     { "absorptionOrder", "target-defenses-then-temporary-hp-then-main-hp" },
@@ -149,6 +168,7 @@ namespace CombatPreview
                 { "traceVersion", 3 }, { "captureStage", "completed-RuleDealDamage" }, { "fullReplayVerified", false },
                 { "previewId", comparison?.Preview?.Id }, { "previewComparisonStatus", comparison?.Status.ToString() },
                 { "previewRowIndex", comparison?.Row == null ? null : (object)comparison.Row.Index },
+                { "weaponHitBranch", weaponHitBranch?.ToString() }, { "weaponOpeningAttack", openingAttack },
                 { "half", evt.Half }, { "halfBecauseSavingThrow", evt.HalfBecauseSavingThrow }, { "alreadyHalved", evt.AlreadyHalved },
                 { "difficultyModifier", evt.DifficultyModifier }, { "modifierBonus", evt.ModifierBonus },
                 { "ignoreDamageReduction", evt.IgnoreDamageReduction }, { "ignoreGrowthByDifficulty", evt.IgnoreGrowthByDifficulty },
@@ -160,6 +180,14 @@ namespace CombatPreview
                 { "previewUnmodeledAdjustments", unmodeled.OrderBy(s => s).ToArray() },
                 { "scope", "Component arithmetic and conditional static-defense replay using actual rolled damage; not expected-value validation" }
             };
+            if (Main.Settings?.LocalDiagnostics == true && Main.Settings.TraceCombatSources)
+            {
+                result["projectileId"] = evt.Projectile == null ? null : BetaIdentity.Id(evt.Projectile);
+                result["parentRuleId"] = BetaIdentity.Id(evt.Reason?.Rule);
+                result["sneakAttack"] = evt.AttackRoll?.IsSneakAttack;
+                result["disablePrecisionDamage"] = evt.DisablePrecisionDamage;
+            }
+            return result;
         }
     }
 }

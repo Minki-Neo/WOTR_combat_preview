@@ -13,6 +13,11 @@ static class ConditionalSaveBonusTests
             SaveBonusBaselinePositive = positive, SaveBonusBaselineNegative = negative };
     public static void Run()
     {
+        Near(ConditionalSaveBonusMath.AgainstDescriptor(2, 3, 1, true, false), 7, "per-rank plus context");
+        Near(ConditionalSaveBonusMath.AgainstDescriptor(2, 3, 1, true, true), 3, "mythic halves positive bonus rounding down");
+        Near(ConditionalSaveBonusMath.AgainstDescriptor(2, 1, 0, true, false), 0, "positive gate compares with per-rank value");
+        Near(ConditionalSaveBonusMath.AgainstDescriptor(-2, 2, 0, false, true), -4, "negative penalty is not halved");
+        Near(ConditionalSaveBonusMath.AgainstDescriptor(0, 1, 1, false, true), 1, "one-point bonus survives");
         var modifiers = new List<D20Modifier> { Typed(4, 2), Typed(3, 2), new D20Modifier { SaveBonus = 1 } };
         Near(ConditionalSaveBonusMath.Sum(modifiers, 7), 3, "max morale delta plus stacking bonus");
         Near(ConditionalSaveBonusMath.Sum(modifiers, 0), 0, "no activation is no bonus");

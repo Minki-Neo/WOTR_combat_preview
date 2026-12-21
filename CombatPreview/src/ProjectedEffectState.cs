@@ -14,6 +14,7 @@ using Kingmaker.Blueprints;
 using Kingmaker.EntitySystem;
 using Kingmaker.UnitLogic.Buffs;
 using Kingmaker.Designers.Mechanics.Facts;
+using Kingmaker.Designers.Mechanics.Buffs;
 
 namespace CombatPreview
 {
@@ -22,15 +23,56 @@ namespace CombatPreview
         readonly Dictionary<StatType, List<ProjectedModifier>> additions = new Dictionary<StatType, List<ProjectedModifier>>();
         readonly HashSet<string> buffs = new HashSet<string>();
         ProjectedBuffLedger ledger;
+        readonly Dictionary<string, List<ProjectedEnergyDefense>> addedDefenses = new Dictionary<string, List<ProjectedEnergyDefense>>();
+        internal bool EnergyDefensesChanged { get; private set; }
+        internal bool EnergyVulnerabilityChanged { get; private set; }
+
+        internal bool DefenseSourceRemoved(EntityFact fact) => ledger?.Removed(BetaIdentity.Id(fact)) == true;
+        internal int DefenseRank(EntityFact fact) => ledger?.Find(BetaIdentity.Id(fact))?.Rank ?? fact.GetRank();
+
+        internal IEnumerable<ProjectedEnergyDefense> AddedDefenses()
+        {
+            if (ledger == null) yield break;
+            foreach (var entry in ledger.Active)
+                if (entry.Active && addedDefenses.TryGetValue(entry.Token, out var definitions))
+                    foreach (var definition in definitions)
+                        yield return new ProjectedEnergyDefense(definition.Kind, definition.PerRank, definition.Immunity,
+                            definition.Source, definition.Order, entry.Rank, definition.RemainingPool);
+        }
+        internal bool HasProjectedProtection => addedDefenses.Values.Any(defenses => defenses.Any(defense => defense.RemainingPool.HasValue));
+
+        internal void RecordDamageAgainstProtection(DamageKind kind)
+        {
+            if (addedDefenses.Count == 0) return;
+            foreach (var entry in ledger.Active)
+                if (entry.Active && addedDefenses.TryGetValue(entry.Token, out var defenses)
+                    && defenses.Any(defense => defense.RemainingPool.HasValue && (kind == DamageKind.Unknown || defense.Kind == kind)))
+                    entry.MayBeDepleted = true;
+        }
         readonly Dictionary<string, BlueprintBuff> definitions = new Dictionary<string, BlueprintBuff>();
         internal bool Unresolved;
         internal bool HasStatProjectionChanges => additions.Any(pair => pair.Value.Count > 0)
             || ledger?.HasRemovals == true || ledger?.HasRankChanges == true || discardedStatusModifiers.Count > 0;
+        internal bool HasLiveProjectionChanges => Unresolved || HasStatProjectionChanges || ledger?.Active.Any(entry => !entry.Live) == true;
+        internal int? AttributeValue(ModifiableValueAttributeStat stat) => Unresolved ? null : Value(stat);
+
+        internal int? FactRank(object reference, int liveRank)
+        {
+            if (Unresolved) return null;
+            if (ledger == null) return liveRank;
+            foreach (var definition in definitions)
+                if (CombatFields.Reference(reference, definition.Value))
+                    return ledger.Active.Any(entry => entry.Blueprint == definition.Key && entry.MayBeDepleted)
+                        ? null : ledger.TotalRankAfter(definition.Key, liveRank);
+            return liveRank;
+        }
         internal readonly HashSet<string> Reasons = new HashSet<string>();
         internal void Invalidate(string reason) { Unresolved = true; Reasons.Add(reason); }
         internal ProjectedEffectState Copy()
         {
-            var copy = new ProjectedEffectState { Unresolved = Unresolved };
+            var copy = new ProjectedEffectState { Unresolved = Unresolved, EnergyDefensesChanged = EnergyDefensesChanged,
+                EnergyVulnerabilityChanged = EnergyVulnerabilityChanged };
+            foreach (var pair in addedDefenses) copy.addedDefenses.Add(pair.Key, pair.Value);
             foreach (var entry in additions) copy.additions[entry.Key] = new List<ProjectedModifier>(entry.Value);
             foreach (var id in buffs) copy.buffs.Add(id);
             CopyConditions(copy);
@@ -48,7 +90,7 @@ namespace CombatPreview
                 string id = buff.Blueprint.AssetGuid.ToString();
                 definitions[id] = buff.Blueprint;
                 var descriptor = CombatFields.Read(buff.Context, "<SpellDescriptor>k__BackingField");
-                ledger.Seed(BetaIdentity.Id(buff), id, BetaIdentity.Id(buff.Context?.MaybeCaster), CombatFields.Rank(buff),
+                ledger.Seed(BetaIdentity.Id(buff), id, BetaIdentity.Id(buff.Context?.MaybeCaster), buff.GetRank(),
                     descriptor is Kingmaker.Blueprints.Classes.Spells.SpellDescriptor mask ? (ulong?)unchecked((ulong)mask) : null, buff.Active);
             }
             InitializeConditions(target);
@@ -70,7 +112,15 @@ namespace CombatPreview
         {
             if (buff == null) { Invalidate("RemoveBuffDefinitionNotLoaded"); return; }
             Initialize(target);
-            var removed = ledger.RemoveFirst(buff.AssetGuid.ToString(), onlyCaster ? BetaIdentity.Id(caster) : null, rankOnly);
+            string id = buff.AssetGuid.ToString(), source = onlyCaster ? BetaIdentity.Id(caster) : null;
+            var matching = ledger.Active.Where(entry => entry.Blueprint == id && (source == null || entry.Caster == source)).Take(2).ToArray();
+            if (matching.Length > 1 && matching[0].MayBeDepleted)
+            {
+                Invalidate("ProjectedProtectionRemovalAfterPossibleDepletion");
+                EffectAudit.Skip(buff, null, "defense", "ProjectedProtectionRemovalAfterPossibleDepletion", "partial");
+                return;
+            }
+            var removed = ledger.RemoveFirst(id, source, rankOnly);
             if (removed == null) return;
             if (!removed.Removed)
             {
@@ -84,6 +134,8 @@ namespace CombatPreview
         void FinishRemoval(ProjectedBuffEntry removed, BlueprintBuff buff, UnitEntityData target)
         {
             if (!ledger.Active.Any(entry => entry.Blueprint == removed.Blueprint)) buffs.Remove(removed.Blueprint);
+            EnergyDefensesChanged |= buff.ComponentsArray.Any(ProjectedEnergyDefense.ChangesDefense);
+            EnergyVulnerabilityChanged |= removed.Active && buff.ComponentsArray.Any(SpellEnergyScalingReader.TracksVulnerability);
             // Unknown deactivate actions/condition sources can change more than
             // the detached modifier list. Do not certify those downstream saves.
             foreach (var component in buff.ComponentsArray)
@@ -97,6 +149,7 @@ namespace CombatPreview
         void RefreshRank(ProjectedBuffEntry entry, BlueprintBuff buff, UnitEntityData target)
         {
             if (!entry.Active) return;
+            EnergyDefensesChanged |= buff.ComponentsArray.Any(ProjectedEnergyDefense.ChangesDefense);
             foreach (var component in buff.ComponentsArray)
                 if (component != null && component.GetType() != typeof(AddStatBonus) && !Passive(component)
                     && component.GetType() != typeof(AddCondition) && component.GetType() != typeof(AddConditionImmunity)
@@ -111,7 +164,8 @@ namespace CombatPreview
         }
         static bool Passive(BlueprintComponent component) => component.GetType().Name == "SpellDescriptorComponent"
             || component.GetType() == typeof(SpecificBuffImmunity) || component.GetType() == typeof(BuffSubstitutionOnApply)
-            || component.GetType() == typeof(Kingmaker.UnitLogic.Mechanics.Components.ContextRankConfig);
+            || component.GetType() == typeof(Kingmaker.UnitLogic.Mechanics.Components.ContextRankConfig)
+            || ProjectedEnergyDefense.Supports(component) || SpellEnergyScalingReader.TracksVulnerability(component);
         internal void RemoveDescriptor(Kingmaker.Blueprints.Classes.Spells.SpellDescriptor descriptor, UnitEntityData target, UnitEntityData caster)
         {
             Initialize(target);
@@ -135,6 +189,13 @@ namespace CombatPreview
             string id = buff.AssetGuid.ToString();
             bool present = ledger.Active.Any(entry => entry.Blueprint == id);
             string stacking = CombatFields.Read(buff, "Stacking")?.ToString();
+            if (present && (stacking == "Prolong" || stacking == "Ignore" || stacking == "Rank")
+                && ledger.Active.Any(entry => entry.Blueprint == id && entry.MayBeDepleted))
+            {
+                Invalidate("ProjectedProtectionStackingAfterPossibleDepletion");
+                EffectAudit.Skip(buff, null, "defense", "ProjectedProtectionStackingAfterPossibleDepletion", "partial");
+                return null;
+            }
             if (present && (stacking == "Prolong" || stacking == "Ignore")) return ledger.Active.First(entry => entry.Blueprint == id);
             if (present && stacking == "Rank")
             {
@@ -150,6 +211,8 @@ namespace CombatPreview
             var source = ledger.Add(id, BetaIdentity.Id(caster), BuffStatMath.Descriptor(unchecked((ulong)descriptor),
                 ownDescriptor == null ? 0 : unchecked((ulong)(Kingmaker.Blueprints.Classes.Spells.SpellDescriptor)ownDescriptor.Descriptor)));
             context = context ?? new ProjectedBuffContext();
+            EnergyDefensesChanged |= buff.ComponentsArray.Any(ProjectedEnergyDefense.ChangesDefense);
+            EnergyVulnerabilityChanged |= buff.ComponentsArray.Any(SpellEnergyScalingReader.TracksVulnerability);
             if (buffs.Count > 32) { Invalidate("ProjectedBuffBudget"); return null; }
             foreach (var component in buff.ComponentsArray)
             {
@@ -176,6 +239,21 @@ namespace CombatPreview
                     list.Add(new ProjectedModifier { Descriptor = (int)bonus.Descriptor, Value = amount.Value,
                         Stacks = bonus.Descriptor.IsStackable(), Source = source.Token, Component = bonus.name });
                 }
+                else if (ProjectedEnergyDefense.Supports(component))
+                {
+                    var defense = ProjectedEnergyDefense.Read(component, buff, caster, context, ledger.RegisterDefense());
+                    if (!defense.HasValue)
+                    {
+                        string reason = component is ProtectionFromEnergy ? "ProjectedProtectionPoolOrSideEffectsUnavailable"
+                            : "ProjectedEnergyDefenseValueUnavailable";
+                        Invalidate(reason);
+                        EffectAudit.Skip(buff, component, "defense", reason, "partial");
+                        continue;
+                    }
+                    if (!addedDefenses.TryGetValue(source.Token, out var projected))
+                        addedDefenses[source.Token] = projected = new List<ProjectedEnergyDefense>();
+                    projected.Add(defense.Value);
+                }
                 else if (component?.GetType() == typeof(AddCondition)) ChangeCondition(((AddCondition)component).Condition, 1, false, target, buff);
                 else if (component?.GetType() == typeof(AddConditionImmunity)) ChangeCondition(((AddConditionImmunity)component).Condition, 1, true, target, buff);
                 else if (component != null && !Passive(component)) Invalidate("BuffActivation:" + component.GetType().Name);
@@ -187,11 +265,18 @@ namespace CombatPreview
             if (reference == null) return false;
             Initialize(target);
             var loaded = LoadedBlueprintReader.Read(reference);
-            if (loaded != null && buffs.Contains(loaded.AssetGuid.ToString())) return true;
-            string guid = CombatFields.Read(reference, "guid") as string;
-            if (guid != null && buffs.Any(id => string.Equals(id.Replace("-", ""), guid.Replace("-", ""), StringComparison.OrdinalIgnoreCase))) return true;
-            return target.Facts.List.Any(fact => fact.Active && !ledger.Removed(BetaIdentity.Id(fact))
-                && CombatFields.Reference(reference, CombatFields.Blueprint(fact))) ? true : Unresolved ? (bool?)null : false;
+            string guid = loaded?.AssetGuid.ToString() ?? CombatFields.Read(reference, "guid") as string;
+            bool Matches(string id) => guid != null && string.Equals(id.Replace("-", ""), guid.Replace("-", ""), StringComparison.OrdinalIgnoreCase);
+            bool possible = false;
+            foreach (var entry in ledger.Active)
+            {
+                if (entry.Live || !entry.Active || !Matches(entry.Blueprint)) continue;
+                if (!entry.MayBeDepleted) return true;
+                possible = true;
+            }
+            if (target.Facts.List.Any(fact => fact.Active && !ledger.Removed(BetaIdentity.Id(fact))
+                && CombatFields.Reference(reference, CombatFields.Blueprint(fact)))) return true;
+            return possible || Unresolved ? (bool?)null : false;
         }
         void Add(StatType stat, int value, ModifierDescriptor descriptor, string source = null)
         {

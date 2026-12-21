@@ -1,8 +1,10 @@
-param([Parameter(Mandatory=$true)][string]$GameDir, [string]$UmmDir = "")
+param([Parameter(Mandatory=$true)][string]$GameDir, [string]$UmmDir = "", [string]$Python = "python")
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $stageRoot = $null
 try {
+    & $Python tools/check_attack_migration.py
+    if ($LASTEXITCODE -ne 0) { throw "Shared rule check failed" }
     $argsBuild = @('build', 'CombatPreview.csproj', '-c', 'Release', "-p:GameDir=$GameDir")
     if ($UmmDir) { $argsBuild += "-p:UmmDir=$UmmDir" }
     & dotnet @argsBuild

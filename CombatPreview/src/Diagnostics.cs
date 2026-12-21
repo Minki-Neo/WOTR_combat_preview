@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace CombatPreview
 {
@@ -122,7 +124,7 @@ namespace CombatPreview
         public bool Enabled
         {
             get { lock (gate) return enabled; }
-            set { lock (gate) { enabled = value && !Faulted; pending.Clear(); seen.Clear(); seenOrder.Clear(); } }
+            set { lock (gate) { enabled = value && !Faulted; pending.Clear(); seen.Clear(); seenOrder.Clear(); effectLogTimes.Clear(); } }
         }
         public DiagnosticRecorder(Action<string> sink, Func<long> clock, string sessionId = null)
         {
@@ -257,7 +259,16 @@ namespace CombatPreview
         static string BetaComponents(IEnumerable<DamageComponentSnapshot> components)
         {
             return components == null ? "null" : "[" + string.Join(",", components.Select(c => "{\"kind\":" + Quote(c.Kind.ToString())
-                + ",\"rolls\":" + c.Rolls + ",\"sides\":" + c.Sides + ",\"bonus\":" + c.Bonus + ",\"multiplies\":" + Bool(c.Multiplies) + "}").ToArray()) + "]";
+                + ",\"rolls\":" + c.Rolls + ",\"sides\":" + c.Sides + ",\"bonus\":" + c.Bonus + ",\"multiplies\":" + Bool(c.Multiplies)
+                + ",\"ignoreReduction\":" + Bool(c.IgnoreReduction) + ",\"ignoreImmunities\":" + Bool(c.IgnoreImmunities)
+                + ",\"primaryWeaponDamage\":" + Bool(c.PrimaryWeaponDamage) + ",\"reality\":" + c.Reality
+                + ",\"enhancementTotal\":" + NullableNumber(c.EnhancementTotal) + ",\"precision\":" + Bool(c.Precision)
+                + ",\"weaponBranch\":" + Quote(c.WeaponBranch.ToString())
+                + ",\"openingAttackOnly\":" + Bool(c.OpeningAttackOnly)
+                + (c.FirstHitKey == null ? "" : c.HitCycleThreshold > 0
+                    ? ",\"hitCycleThreshold\":" + c.HitCycleThreshold + ",\"hitCycleRank\":" + c.HitCycleRank
+                    : ",\"firstHitOnly\":true,\"firstHitSpentAtPreview\":" + Bool(c.FirstHitSpent))
+                + (c.SourceEvidence == null ? "" : ",\"sourceFact\":" + DamageTrace.Json(c.SourceEvidence)) + "}").ToArray()) + "]";
         }
         public void RecordSpellObservation(string eventId, DiagnosticContext context, IDictionary<string, object> details)
         {
@@ -269,6 +280,27 @@ namespace CombatPreview
                     + ",\"details\":" + DamageTrace.Json(details) + ",\"comparison\":"
                     + Quote(hasCandidate ? "PreviewCandidate: matching ability instance, caster, target and turn"
                         : "ObservedOnly: no verified cast-to-preview association"));
+            }
+        }
+        readonly Dictionary<string, long> effectLogTimes = new Dictionary<string, long>();
+        internal bool RecordEffectSkips(DiagnosticContext context, string channel, string signature, Func<Dictionary<string, object>[]> collect, bool truncated)
+        {
+            lock (gate)
+            {
+                if (!enabled || busy || context == null || collect == null) return false;
+                long now = clock();
+                string key = context.Slot + "|" + channel + "|" + truncated + "|" + signature;
+                if (effectLogTimes.TryGetValue(key, out long last) && now >= last && now - last < 60000) return false;
+                if (!HasBudget(now)) { Dropped++; return false; }
+                var entries = collect();
+                if (entries == null || entries.Length == 0) return false;
+                string payload = "\"channel\":" + Quote(channel) + ",\"truncated\":" + Bool(truncated || entries.Length > 48)
+                    + ",\"effects\":" + DamageTrace.Json(entries.Take(48).ToArray());
+                if (!Emit(now, "effect-skipped", null, context, payload)) return false;
+                if (effectLogTimes.Count >= 256 && !effectLogTimes.ContainsKey(key))
+                    effectLogTimes.Remove(effectLogTimes.OrderBy(p => p.Value).First().Key);
+                effectLogTimes[key] = now;
+                return true;
             }
         }
         public bool RecordSpellPreview(DiagnosticContext context, string ability, IEnumerable<string> checks, bool observedTargets,
@@ -292,15 +324,19 @@ namespace CombatPreview
             lock (gate)
             {
                 if (!enabled || busy || preview == null) return false;
-                var scenarios = preview.Rows.Select(r => r.RollProbabilityAvailable && manualScenario != null && preview.Input.DamageKnown
-                    ? MitigationMath.Calculate(preview.Input.Components.Select(c => c.ToTerm()).ToArray(), preview.Input.Multiplier, r.Hit, r.Crit, manualScenario)
-                    : null).ToArray();
+                var scenarios = preview.Rows.Select(row => BetaModel.ScenarioDamage(preview.Input, row, manualScenario)).ToArray();
                 string rows = "[" + string.Join(",", preview.Rows.Select((r, i) => "{\"index\":" + r.Index + ",\"penalty\":" + r.Penalty
+                    + ",\"fullAttackPosition\":" + NullableNumber(preview.Input.AttackPositions?[r.Index])
                     + ",\"ab\":" + r.AB + ",\"ac\":" + r.AC + ",\"hit\":" + NullableNumber(r.RollProbabilityAvailable ? (double?)r.Hit : null) + ",\"crit\":" + NullableNumber(r.RollProbabilityAvailable ? (double?)r.Crit : null)
                     + ",\"hitAcOnly\":" + NullableNumber(r.RollProbabilityAvailable ? (double?)r.HitAcOnly : null)
                     + ",\"rollProbabilityAvailable\":" + Bool(r.RollProbabilityAvailable)
+                    + ",\"basicHitEstimate\":" + Bool(r.BasicHitEstimate)
                     + ",\"attackSource\":" + Quote(preview.Input.Source)
+                    + ",\"weaponScope\":" + Quote(preview.Input.WeaponScope)
                     + ",\"mirrorImageConsumed\":" + Number(r.MirrorImageConsumed)
+                    + (preview.Input.MirrorImages > 0 && r.BeforeImages is { } before
+                        ? ",\"beforeImages\":{\"hit\":" + Number(before.Hit) + ",\"crit\":" + Number(before.Critical)
+                            + ",\"nearMiss\":" + Number(before.NearMiss) + "}" : "")
                     + ",\"requiredD20\":" + AttackThreshold.Required(r.AB, r.AC)
                     + ",\"meanOnHitRaw\":" + NullableNumber(r.MeanOnHit)
                     + ",\"expectedManualScenario\":" + NullableNumber(scenarios[i] != null && scenarios[i].Available ? scenarios[i].Expected : (double?)null)
@@ -319,8 +355,10 @@ namespace CombatPreview
                     + ",\"totalsObserved\":" + Bool(preview.Input.PairObserved)
                     + ",\"concealmentMiss\":" + NullableNumber(preview.Input.ConcealmentMiss)
                     + ",\"mirrorImages\":" + preview.Input.MirrorImages
+                    + ",\"firstHitMark\":" + DamageTrace.Json(preview.Input.Mark?.Data())
                     + ",\"sequenceScope\":" + Quote(preview.SequenceScope)
                     + ",\"clusteredPhysicalDR\":" + Bool(preview.Input.Defense?.ClusteredPhysicalDR == true)
+                    + ",\"clusteredState\":" + Quote(preview.Input.Defense?.ClusteredStamp)
                     + ",\"naturalWeapon\":" + Bool(preview.Input.NaturalWeapon)
                     + ",\"grip\":" + Quote(preview.Input.Grip)
                     + ",\"fullAttack\":" + Bool(preview.Input.FullAttack) + ",\"bab\":" + preview.Input.BAB
@@ -339,12 +377,17 @@ namespace CombatPreview
                     + ",\"d20Model\":" + DamageTrace.Json(preview.Input.AttackRollModel?.Data())
                     + ",\"physicalDamageFactor\":" + (preview.Input.Defense == null ? "null" : Number(preview.Input.Defense.PhysicalDecline))
                     + ",\"criticalImmune\":" + (preview.Input.Defense == null ? "null" : Bool(preview.Input.Defense.CriticalImmune))
+                    + ",\"defense\":" + DamageTrace.Json(DisplayedCombatEvidence.DefenseData(preview.Input.Defense))
                     + ",\"healthProjection\":" + DamageTrace.Json(preview.DisplayedHealth)
+                    + ",\"outgoingDamageFactor\":" + Number(preview.Input.OutgoingDamageFactor)
                     + ",\"damageComponents\":" + BetaComponents(preview.Input.Components)
                     + ",\"manualScenario\":" + Bool(manualScenario != null)
+                    + ",\"openingAttackKnown\":" + Bool(preview.Input.OpeningAttackKnown)
                     + ",\"defensePartPresent\":" + Bool(preview.Input.DefensePartPresent)
                     + ",\"afterDefenseAvailable\":" + Bool(preview.Rows.All(r => r.AfterDefense != null && r.AfterDefense.Available))
-                    + ",\"hcoReference\":" + DamageTrace.Json(externalReference) + ",\"scopeNotes\":" + StringArray(preview.Notes) + ",\"rows\":" + rows);
+                    + ",\"hcoReference\":" + DamageTrace.Json(externalReference) + ",\"ruleCoverage\":" + DamageTrace.Json(preview.RuleCoverage)
+                    + ",\"weaponDamageFormulaTrace\":" + DamageTrace.Json(preview.Input.DamageTrace?.Data(preview.Input.Components))
+                    + ",\"scopeNotes\":" + StringArray(preview.Notes) + ",\"rows\":" + rows);
             }
         }
         public void RecordBetaComparison(BetaComparison comparison, DiagnosticContext actual, string rollEventId)
@@ -362,7 +405,7 @@ namespace CombatPreview
                     + ",\"predictedAB\":" + (comparison.Row == null ? "null" : comparison.Row.AB.ToString(CultureInfo.InvariantCulture))
                     + ",\"predictedAC\":" + (comparison.Row == null ? "null" : comparison.Row.AC.ToString(CultureInfo.InvariantCulture))
                     + ",\"actualAB\":" + comparison.ActualAB + ",\"actualAC\":" + comparison.ActualAC
-                    + ",\"displayedInputs\":" + DamageTrace.Json(DisplayedCombatEvidence.Capture(comparison))
+                    + ",\"displayedInputs\":" + DamageTrace.Json(DisplayedCombatEvidence.Freeze(comparison))
                     + ",\"abDelta\":" + (comparison.Row == null ? "null" : ((long)comparison.ActualAB - comparison.Row.AB).ToString(CultureInfo.InvariantCulture))
                     + ",\"acDelta\":" + (comparison.Row == null ? "null" : ((long)comparison.ActualAC - comparison.Row.AC).ToString(CultureInfo.InvariantCulture))
                     + ",\"numericDeltaScope\":\"values-only; state changes still invalidate accuracy comparison\""
@@ -429,7 +472,15 @@ namespace CombatPreview
             if (text == null) return "null";
             // Bound each user-derived field. Escape every control character and
             // surrogate code unit, so arbitrary names still produce valid JSONL.
-            var s = new StringBuilder("\"");
+            var s = new StringBuilder();
+            AppendQuoted(s, text);
+            return s.ToString();
+        }
+
+        internal static void AppendQuoted(StringBuilder s, string text)
+        {
+            if (text == null) { s.Append("null"); return; }
+            s.Append('"');
             int length = Math.Min(512, text.Length);
             if (length < text.Length && length > 0 && char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length])) length--;
             for (int i = 0; i < length; i++)
@@ -443,9 +494,81 @@ namespace CombatPreview
                 else s.Append(c);
             }
             if (text.Length > length) s.Append("[truncated]");
-            return s.Append('"').ToString();
+            s.Append('"');
         }
     }
+    // The game thread submits immutable JSON only. One worker owns file writes
+    // and rotation, so accepted records retain their original order.
+    internal sealed class BackgroundDiagnosticLog
+    {
+        readonly Action<string> write;
+        readonly int maximumCharacters;
+        readonly Queue<string> pending = new Queue<string>();
+        readonly object gate = new object();
+        int characters, dropped;
+        bool running, faulted;
+        internal BackgroundDiagnosticLog(Action<string> write, int maximumCharacters = 4 * 1024 * 1024)
+        { this.write = write; this.maximumCharacters = maximumCharacters; }
+        internal int Dropped { get { lock (gate) return dropped; } }
+        internal bool Faulted { get { lock (gate) return faulted; } }
+        internal void Enqueue(string line)
+        {
+            lock (gate)
+            {
+                if (faulted || pending.Count >= 512 || line.Length > maximumCharacters - characters)
+                { dropped++; return; }
+                pending.Enqueue(line);
+                characters += line.Length;
+                if (running) return;
+                running = true;
+                ThreadPool.QueueUserWorkItem(_ => WritePending());
+            }
+        }
+        void WritePending()
+        {
+            while (true)
+            {
+                string line;
+                lock (gate)
+                {
+                    if (pending.Count == 0)
+                    {
+                        running = false;
+                        Monitor.PulseAll(gate);
+                        return;
+                    }
+                    line = pending.Dequeue();
+                    characters -= line.Length;
+                }
+                try { write(line); }
+                catch (Exception)
+                {
+                    lock (gate)
+                    {
+                        faulted = true;
+                        dropped += pending.Count + 1;
+                        pending.Clear();
+                        characters = 0;
+                    }
+                }
+            }
+        }
+        internal bool Flush(int timeoutMs)
+        {
+            var clock = Stopwatch.StartNew();
+            lock (gate)
+            {
+                while (running)
+                {
+                    long remaining = timeoutMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0) return false;
+                    Monitor.Wait(gate, (int)remaining);
+                }
+                return !faulted;
+            }
+        }
+    }
+
     public sealed class LocalDiagnosticLog
     {
         readonly string path;

@@ -5,6 +5,16 @@ namespace CombatPreview
     { internal int Size, Rolls, Sides, Type; }
     internal static class WeaponFallbackMath
     {
+        internal static int WithDamageAttribute(int flat, int? bonus, bool strength, bool dexterity,
+            bool twoHands, bool soleNatural, bool secondary, bool twoHandedReplacement, float? overrideMultiplier)
+        {
+            if (!bonus.HasValue) return flat;
+            float multiplier = 1;
+            if (strength && soleNatural || twoHands && (strength || dexterity && twoHandedReplacement)) multiplier = 1.5f;
+            if (secondary) multiplier = .5f;
+            return checked(flat + AttributeDamage(bonus.Value, overrideMultiplier ?? multiplier));
+        }
+
         internal static int AttributeDamage(int bonus, float multiplier)
         {
             if (float.IsNaN(multiplier) || float.IsInfinity(multiplier)) throw new ArgumentException("Damage multiplier");

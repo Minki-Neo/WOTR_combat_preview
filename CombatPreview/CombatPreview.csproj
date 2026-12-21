@@ -2,7 +2,9 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>CombatPreview</AssemblyName>
-    <Version>0.5.68</Version>
+    <Version>0.5.106</Version>
+    <!-- Installed UMM references the game's net48 Harmony while the mod targets net472. -->
+    <ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>true</ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>
     <DefineConstants>WOTR</DefineConstants>
     <LangVersion>latest</LangVersion>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
@@ -21,3 +23,4 @@
     <Error Condition="!Exists('$(ManagedDir)/0Harmony.dll')" Text="Expected the game-shipped Managed/0Harmony.dll. Check the game version."/>
   </Target>
 </Project>
+

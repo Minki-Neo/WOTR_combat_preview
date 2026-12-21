@@ -7,6 +7,13 @@ namespace CombatPreview
     {
         // Only activated modifiers compete. Baselines describe the existing
         // nonstacking group already included in the save's ordinary bonus.
+        internal static int AgainstDescriptor(int perRank, int rank, int context, bool positiveOnly, bool reduce)
+        {
+            int amount = checked(perRank * rank + context);
+            if (positiveOnly && amount <= perRank) return 0;
+            return reduce && amount > 1 ? amount / 2 : amount;
+        }
+
         internal static int Sum(IList<D20Modifier> modifiers, int applied)
         {
             int sum = 0;

@@ -3,6 +3,17 @@ using System.Collections.Generic;
 
 namespace CombatPreview
 {
+    internal static class PreviewEquipment
+    {
+        internal static List<T> ReadAvailable<T>(IEnumerable<T> equipment, out string failure)
+        {
+            var available = new List<T>();
+            failure = null;
+            try { foreach (var item in equipment) available.Add(item); }
+            catch (Exception e) { failure = e.GetType().Name; }
+            return available;
+        }
+    }
     public static class AttackThreshold
     {
         public static int Required(int ab, int ac) { return (int)Math.Max(2L, Math.Min(20L, (long)ac - ab)); }
@@ -10,6 +21,17 @@ namespace CombatPreview
         {
             int needed = Required(ab, ac);
             return needed == 20 ? "자연 20만 명중" : "d20 " + needed + " 이상 (자연 1 실패)";
+        }
+    }
+    internal sealed class PreviewContextTransition
+    {
+        // Start ready to clear on the first frame outside a previewable turn.
+        bool wasEligible = true;
+        internal bool Update(bool eligible)
+        {
+            if (wasEligible == eligible) return false;
+            wasEligible = eligible;
+            return true;
         }
     }
     public sealed class PanelRetention
