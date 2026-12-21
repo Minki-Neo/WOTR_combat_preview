@@ -17,7 +17,7 @@ jobs:
           set -eu
           commit=eb6d7de4c54948e516b44ee1fa26197986e3249c
           for file in CombatPreview-0.5.106-beta-UMM.zip RELEASE_NOTES.md SHA256SUMS.txt; do
-            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/releases/v0.5.106/$file?ref=$commit" > "$file"
+            curl --fail --silent --show-error --retry 3 -o "$file" "https://raw.githubusercontent.com/$GH_REPO/$commit/releases/v0.5.106/$file"
           done
           sha256sum -c SHA256SUMS.txt
           gh release create v0.5.106 --target "$commit" --title 'Combat Preview 0.5.106 · 최종 플레이 로그 반영 빌드' --notes-file RELEASE_NOTES.md CombatPreview-0.5.106-beta-UMM.zip SHA256SUMS.txt
